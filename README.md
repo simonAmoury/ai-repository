@@ -9,7 +9,7 @@
 ```
 
 - `company/`：公司规则、MCP、Skills，优先级高于个人配置。
-- `personal/`：个人规则、MCP、Skills。
+- `personal/`：个人规则、MCP、Skills 和 Codex 角色提示词。
 - 同名 MCP Server 和 Skill 由公司级覆盖个人级。
 - 当前适配 Claude Code、Codex 与 Kiro。
 
@@ -23,6 +23,7 @@ ai-repository/
 │   ├── rules/
 │   └── skills/
 ├── personal/
+│   ├── codex/                 # 用户级角色提示词和 Spec Kit 约定
 │   ├── mcp/
 │   ├── rules/
 │   └── skills/
@@ -49,7 +50,7 @@ Copy-Item company\mcp\settings.template.json company\mcp\settings.json
 # 按实际使用的 Agent 安装用户级 Skills、settings 和 MCP；不使用的 Agent 可以跳过
 node scripts\ai-config.js claude skills
 node scripts\ai-config.js claude mcp
-node scripts\ai-config.js codex skills   # 同时恢复用户级 qa Agent 和 Spec Kit 使用约定
+node scripts\ai-config.js codex skills   # 同时恢复五个用户级角色和 Spec Kit 使用约定
 node scripts\ai-config.js codex mcp
 node scripts\ai-config.js kiro skills
 node scripts\ai-config.js kiro mcp
@@ -76,7 +77,7 @@ node scripts/ai-config.js claude skills
 # Claude：接入项目
 node scripts/ai-config.js claude install /path/to/project
 
-# Codex：安装用户级 Skills、qa Agent 和 Spec Kit 约定
+# Codex：安装用户级 Skills、五个角色和 Spec Kit 约定
 node scripts/ai-config.js codex skills
 
 # Codex：接入项目
@@ -173,11 +174,25 @@ Skills 不使用 `@import`，也不安装到项目 `.claude/skills/`。
 
 Codex Skills 安装到用户级 `~/.agents/skills/`，链接及覆盖策略与 Claude 一致。
 
-### 换机恢复 QA 与 Spec Kit 约定
+### 五个工作角色的提示词
 
-在仓库根目录执行 `node scripts/ai-config.js codex skills`。脚本将 [QA 角色](personal/codex/agents/qa.toml) 安装到 `~/.codex/agents/qa.toml`，将 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。设置了 `CODEX_HOME` 时，两份配置写入该目录。修改这两份源文件后，重跑同一命令即可同步。
+每个角色文件的 `developer_instructions` 都是一份可独立复制的中文提示词。在 Codex 中可直接按角色名分派任务。下表给出工作示例及编写时参考的公开原文。
 
-首次安装会接管与源文件正文一致的旧 QA 角色和旧 Spec Kit 章节。已有同名自定义内容时，脚本保留原文并提示对应路径。后续同步只更新各自的托管区。新会话可直接要求「用 qa Agent 验收本次接口变更」。需要使用数据库时，由该会话提供相应的 MCP 连接。
+| 角色与完整提示词 | 可直接使用的任务示例 | 参考来源 |
+|---|---|---|
+| [前端开发 frontend](personal/codex/agents/frontend.toml) | 用 frontend 修改订单筛选页。沿用现有组件，验证快速切换条件和接口失败后的页面反馈。 | [Awesome Copilot · Vue](https://github.com/github/awesome-copilot/blob/main/instructions/vue.instructions.md)、[Vercel · Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines/blob/main/command.md) |
+| [后端开发 backend](personal/codex/agents/backend.toml) | 用 backend 修复订单回调的重复入账。沿调用链找出写入点，用同一业务键回调两次，核对实际入账次数。 | [Awesome Copilot · Spring Boot](https://github.com/github/awesome-copilot/blob/main/instructions/springboot.instructions.md) |
+| [测试 qa](personal/codex/agents/qa.toml) | 用 qa 验收订单状态变更。给出预期和实际结果，并标明哪些来自浏览器、模拟接口或真实联调。 | [Awesome Copilot · QA](https://github.com/github/awesome-copilot/blob/main/agents/qa-subagent.agent.md)、[Playwright · Best Practices](https://playwright.dev/docs/best-practices) |
+| [产品 product](personal/codex/agents/product.toml) | 用 product 梳理订单撤销需求。给出允许撤销的状态、两个验收样例，以及需要业务确认的冲突口径。 | [Awesome Copilot · PRD](https://github.com/github/awesome-copilot/blob/main/agents/prd.agent.md)、[GitHub Spec Kit · 需求模板](https://github.com/github/spec-kit/blob/main/templates/spec-template.md) |
+| [运维 ops](personal/codex/agents/ops.toml) | 用 ops 为包含 Apollo 配置和 DDL 的版本编写上线 SOP。写清依赖顺序、自检、停止发布的条件及数据恢复范围。 | [Awesome Copilot · DevOps](https://awesome-copilot.github.com/instruction/devops-core-principles/)、[Google SRE · 灰度发布](https://sre.google/workbook/canarying-releases/)、[Google SRE · 故障处置](https://sre.google/workbook/incident-response/) |
+
+这些提示词按当前项目调整。CPS、CRM 和 KOC 前端均使用 Vue 3 和 Element Plus，但版本与脚本各异，前端角色以目标项目的清单为准。后端角色沿用实际 Mapper、事务边界和构建方式。QA 保留 gmee-scm 主测试库与 Qianyi 测试库的只读核对约定。产品按项目要求回查业务口径，运维沿用已有的上线 SOP 模板。
+
+### 换机恢复工作角色与 Spec Kit 约定
+
+在仓库根目录执行 `node scripts/ai-config.js codex skills`，然后新开 Codex 会话。脚本将 `personal/codex/agents/*.toml` 安装到 `~/.codex/agents/`，并将 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。设置了 `CODEX_HOME` 时使用该目录。修改提示词后重跑同一命令即可同步。
+
+首次安装会接管正文与源文件一致的旧角色和旧 Spec Kit 章节。已有同名自定义内容时，脚本保留原文并提示路径。后续同步更新各自的托管区。需要数据库验证时，由当前会话提供对应的 MCP 连接。
 
 ### 恢复 Spec Kit 用户级技能
 

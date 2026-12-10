@@ -60,8 +60,17 @@ function installManagedFile(source, target, start, end, findLegacy, output) {
 
 function installCodexUserConfig(repositoryRoot, codexHome, output) {
   const source = path.join(repositoryRoot, "personal", "codex");
-  installManagedFile(path.join(source, "agents", "qa.toml"), path.join(codexHome, "agents", "qa.toml"),
-    "# ai-repository:qa:begin", "# ai-repository:qa:end", (text) => text.trim() ? [text] : [], output);
+  const roleDir = path.join(source, "agents");
+  if (fs.existsSync(roleDir)) {
+    const roleFiles = fs.readdirSync(roleDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".toml"))
+      .map((entry) => entry.name).sort();
+    for (const file of roleFiles) {
+      const name = path.basename(file, ".toml");
+      installManagedFile(path.join(roleDir, file), path.join(codexHome, "agents", file),
+        `# ai-repository:${name}:begin`, `# ai-repository:${name}:end`, (text) => text.trim() ? [text] : [], output);
+    }
+  }
   installManagedFile(path.join(source, "spec-kit.md"), path.join(codexHome, "AGENTS.md"),
     "<!-- ai-repository:spec-kit:begin -->", "<!-- ai-repository:spec-kit:end -->", specKitSections, output);
 }

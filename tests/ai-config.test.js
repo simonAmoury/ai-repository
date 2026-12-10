@@ -106,7 +106,7 @@ test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (
   assert.ok(fs.existsSync(path.join(skills.destination, "write-online-sop", "SKILL.md")));
 });
 
-test("codex skills 在新机器安装 QA 和 Spec Kit 用户约定，重复执行内容一致", (t) => {
+test("codex skills 在新机器安装五个角色和 Spec Kit 用户约定，重复执行内容一致", (t) => {
   const { home, project } = workspace(t);
   const codexHome = path.join(home, ".codex");
   const script = path.join(repositoryRoot, "scripts", "ai-config.js");
@@ -119,18 +119,30 @@ test("codex skills 在新机器安装 QA 和 Spec Kit 用户约定，重复执�
   }
 
   runInstall();
-  const roleFile = path.join(codexHome, "agents", "qa.toml");
+  const agentsDir = path.join(codexHome, "agents");
+  const names = ["backend", "frontend", "ops", "product", "qa"];
+  assert.deepEqual(fs.readdirSync(agentsDir).sort(), names.map((name) => name + ".toml"));
+  const roles = new Map();
+  for (const name of names) {
+    const filename = name + ".toml";
+    const source = fs.readFileSync(path.join(repositoryRoot, "personal", "codex", "agents", filename), "utf8");
+    const role = fs.readFileSync(path.join(agentsDir, filename), "utf8");
+    assert.equal(role.replace(/\r\n/g, "\n").trim(),
+      [`# ai-repository:${name}:begin`, source.replace(/\r\n/g, "\n").trim(), `# ai-repository:${name}:end`].join("\n"));
+    assert.ok(role.includes(`name = "${name}"`));
+    assert.match(role, /^developer_instructions\s*=\s*"""/m);
+    roles.set(filename, role);
+  }
   const instructionsFile = path.join(codexHome, "AGENTS.md");
-  const role = fs.readFileSync(roleFile, "utf8");
   const instructions = fs.readFileSync(instructionsFile, "utf8");
-  assert.match(role, /^name\s*=\s*"qa"\s*$/m);
-  assert.match(role, /^developer_instructions\s*=\s*"""/m);
-  assert.match(role, /mysql_qianyi/);
+  assert.match(roles.get("qa.toml"), /mysql_qianyi/);
   assert.match(instructions, /specify init --here --integration none --script ps --non-interactive --force/);
   assert.equal(fs.existsSync(path.join(project, ".specify")), false);
 
   runInstall();
-  assert.equal(fs.readFileSync(roleFile, "utf8"), role);
+  for (const [filename, role] of roles) {
+    assert.equal(fs.readFileSync(path.join(agentsDir, filename), "utf8"), role);
+  }
   assert.equal(fs.readFileSync(instructionsFile, "utf8"), instructions);
 });
 
@@ -189,6 +201,7 @@ test("Codex 跳过手写同名 QA 和自定义 Spec Kit 章节并提示冲突", 
   });
   adapter.installSkills();
   assert.equal(fs.readFileSync(roleFile, "utf8"), role);
+  assert.ok(fs.existsSync(path.join(target, "agents", "backend.toml")));
   assert.equal(fs.readFileSync(rulesFile, "utf8"), rules);
   assert.match(warnings.join("\n"), /qa/i);
   assert.match(warnings.join("\n"), /spec.kit|AGENTS\.md/i);
