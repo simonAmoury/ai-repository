@@ -106,6 +106,94 @@ test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (
   assert.ok(fs.existsSync(path.join(skills.destination, "write-online-sop", "SKILL.md")));
 });
 
+test("codex skills 在新机器安装 QA 和 Spec Kit 用户约定，重复执行内容一致", (t) => {
+  const { home, project } = workspace(t);
+  const codexHome = path.join(home, ".codex");
+  const script = path.join(repositoryRoot, "scripts", "ai-config.js");
+  function runInstall() {
+    childProcess.execFileSync(process.execPath, [script, "codex", "skills"], {
+      cwd: project,
+      env: { ...process.env, AI_CONFIG_HOME: home, CODEX_HOME: codexHome },
+      stdio: "pipe",
+    });
+  }
+
+  runInstall();
+  const roleFile = path.join(codexHome, "agents", "qa.toml");
+  const instructionsFile = path.join(codexHome, "AGENTS.md");
+  const role = fs.readFileSync(roleFile, "utf8");
+  const instructions = fs.readFileSync(instructionsFile, "utf8");
+  assert.match(role, /^name\s*=\s*"qa"\s*$/m);
+  assert.match(role, /^developer_instructions\s*=\s*"""/m);
+  assert.match(role, /mysql_qianyi/);
+  assert.match(instructions, /specify init --here --integration none --script ps --non-interactive --force/);
+  assert.equal(fs.existsSync(path.join(project, ".specify")), false);
+
+  runInstall();
+  assert.equal(fs.readFileSync(roleFile, "utf8"), role);
+  assert.equal(fs.readFileSync(instructionsFile, "utf8"), instructions);
+});
+
+test("Codex 接管相同的旧 QA 和 Spec Kit 约定，后续更新保留其他用户规则", (t) => {
+  const { root, home } = workspace(t);
+  const repo = path.join(root, "repository");
+  const source = path.join(repo, "personal", "codex");
+  const target = path.join(home, ".codex");
+  fs.mkdirSync(path.join(source, "agents"), { recursive: true });
+  fs.mkdirSync(path.join(target, "agents"), { recursive: true });
+  const role = 'name = "qa"\ndescription = "QA v1"\ndeveloper_instructions = "Run tests."\n';
+  const rules = "## GitHub Spec Kit\n\nSpec Kit v1\n";
+  const roleSource = path.join(source, "agents", "qa.toml");
+  const rulesSource = path.join(source, "spec-kit.md");
+  const roleTarget = path.join(target, "agents", "qa.toml");
+  const rulesTarget = path.join(target, "AGENTS.md");
+  fs.writeFileSync(roleSource, role);
+  fs.writeFileSync(rulesSource, rules);
+  fs.writeFileSync(roleTarget, role.replace(/\n/g, "\r\n"));
+  fs.writeFileSync(rulesTarget, `# 个人规则\n\n${rules}\n## 手写工作习惯\n保留我\n`.replace(/\n/g, "\r\n"));
+
+  function install() {
+    const adapter = new CodexAdapter({
+      repository: new RepositoryConfig(repo), homeDir: home, output: silentOutput(),
+    });
+    adapter.installSkills();
+  }
+  install();
+  fs.writeFileSync(roleSource, role.replace("QA v1", "QA v2"));
+  fs.writeFileSync(rulesSource, rules.replace("Spec Kit v1", "Spec Kit v2"));
+  install();
+  assert.match(fs.readFileSync(roleTarget, "utf8"), /QA v2/);
+  const updated = fs.readFileSync(rulesTarget, "utf8");
+  assert.match(updated, /Spec Kit v2/);
+  assert.doesNotMatch(updated, /Spec Kit v1/);
+  assert.equal((updated.match(/^## GitHub Spec Kit\s*$/gm) || []).length, 1);
+  assert.match(updated, /^# 个人规则$/m);
+  assert.match(updated, /## 手写工作习惯\r?\n保留我/);
+});
+
+test("Codex 跳过手写同名 QA 和自定义 Spec Kit 章节并提示冲突", (t) => {
+  const { home } = workspace(t);
+  const target = path.join(home, ".codex");
+  const roleFile = path.join(target, "agents", "qa.toml");
+  const rulesFile = path.join(target, "AGENTS.md");
+  fs.mkdirSync(path.dirname(roleFile), { recursive: true });
+  const role = 'name = "qa"\ndescription = "My QA"\ndeveloper_instructions = "Custom checks."\n';
+  const rules = "# 我的规则\n\n## GitHub Spec Kit\n\n使用自己的初始化流程。\n";
+  fs.writeFileSync(roleFile, role);
+  fs.writeFileSync(rulesFile, rules);
+  const warnings = [];
+  const adapter = new CodexAdapter({
+    repository: new RepositoryConfig(repositoryRoot),
+    homeDir: home,
+    output: { log() {}, warn(message) { warnings.push(message); } },
+  });
+  adapter.installSkills();
+  assert.equal(fs.readFileSync(roleFile, "utf8"), role);
+  assert.equal(fs.readFileSync(rulesFile, "utf8"), rules);
+  assert.match(warnings.join("\n"), /qa/i);
+  assert.match(warnings.join("\n"), /spec.kit|AGENTS\.md/i);
+});
+
 test("Kiro 适配生成项目 steering 与用户级 Skills，不生成项目 MCP", (t) => {
   const { home, project } = workspace(t);
   const adapter = new KiroAdapter({

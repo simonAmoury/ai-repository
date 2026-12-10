@@ -28,7 +28,7 @@ function usage() {
 
 说明:
   - Claude Skills 安装到用户级 ~/.claude/skills
-  - Codex Skills 安装到用户级 ~/.agents/skills
+  - codex skills 安装用户级 Skills，并将 qa 角色与 Spec Kit 约定同步到 Codex 用户目录
   - Kiro Skills 安装到用户级 ~/.kiro/skills
   - mcp 将 MCP 写入用户级配置（Claude ~/.claude.json、Codex ~/.codex/config.toml、Kiro ~/.kiro/settings/mcp.json），只覆盖仓库声明的同名 Server
   - install 不再生成项目级 MCP；只更新脚本托管区，不覆盖项目手写规则和已有安全配置
@@ -50,7 +50,7 @@ function main(argv) {
   const homeDir = process.env.AI_CONFIG_HOME || os.homedir();
   const adapters = {
     claude: new ClaudeAdapter({ repository, homeDir }),
-    codex: new CodexAdapter({ repository, homeDir }),
+    codex: new CodexAdapter({ repository, homeDir, codexHome: process.env.AI_CONFIG_HOME ? undefined : process.env.CODEX_HOME }),
     kiro: new KiroAdapter({ repository, homeDir }),
   };
 

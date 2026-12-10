@@ -8,11 +8,17 @@ const { renderInlineRules } = require("../core/inline-rules");
 const { updateManagedBlock } = require("../core/managed-block");
 const { installProjectSupportFiles } = require("../core/project-support");
 const { TOML_START } = require("../core/user-mcp");
+const { installCodexUserConfig } = require("../core/codex-user-config");
 
 const AGENTS_START = "<!-- ai-repository:begin (自动生成，请勿手动编辑此区块) -->";
 const AGENTS_END = "<!-- ai-repository:end -->";
 
 class CodexAdapter extends AgentAdapter {
+  constructor(options) {
+    super(options);
+    this.codexHome = options.codexHome || path.join(this.homeDir, ".codex");
+  }
+
   skillsDirectory() {
     return path.join(this.homeDir, ".agents", "skills");
   }
@@ -22,6 +28,7 @@ class CodexAdapter extends AgentAdapter {
   }
 
   installSkills() {
+    installCodexUserConfig(this.repository.root, this.codexHome, this.output);
     return this.installSkillsAt("Codex");
   }
 

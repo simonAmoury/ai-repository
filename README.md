@@ -49,7 +49,7 @@ Copy-Item company\mcp\settings.template.json company\mcp\settings.json
 # 按实际使用的 Agent 安装用户级 Skills、settings 和 MCP；不使用的 Agent 可以跳过
 node scripts\ai-config.js claude skills
 node scripts\ai-config.js claude mcp
-node scripts\ai-config.js codex skills
+node scripts\ai-config.js codex skills   # 同时恢复用户级 qa Agent 和 Spec Kit 使用约定
 node scripts\ai-config.js codex mcp
 node scripts\ai-config.js kiro skills
 node scripts\ai-config.js kiro mcp
@@ -63,6 +63,8 @@ node scripts\ai-config.js memory init
 
 `hooks install` 会把 `core.hooksPath=.githooks` 写入当前仓库的本地 `.git/config`。该配置不会提交到远端，所以每台新机器、每份新克隆都需要执行一次；同一份仓库无需重复执行。
 
+使用 Spec Kit 的新机器还需恢复官方 CLI 和九个用户级技能，见下文「恢复 Spec Kit 用户级技能」。
+
 ## 手动接入
 
 Claude/Codex 项目接入均为手动执行，不注册 Agent 会话 Hook，也不会自动拉取仓库。用户级 Skill 的 Git 变更自动同步见后文。
@@ -74,7 +76,7 @@ node scripts/ai-config.js claude skills
 # Claude：接入项目
 node scripts/ai-config.js claude install /path/to/project
 
-# Codex：用户级安装 Skills
+# Codex：安装用户级 Skills、qa Agent 和 Spec Kit 约定
 node scripts/ai-config.js codex skills
 
 # Codex：接入项目
@@ -170,6 +172,41 @@ Skills 不使用 `@import`，也不安装到项目 `.claude/skills/`。
 ### Skills
 
 Codex Skills 安装到用户级 `~/.agents/skills/`，链接及覆盖策略与 Claude 一致。
+
+### 换机恢复 QA 与 Spec Kit 约定
+
+在仓库根目录执行 `node scripts/ai-config.js codex skills`。脚本将 [QA 角色](personal/codex/agents/qa.toml) 安装到 `~/.codex/agents/qa.toml`，将 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。设置了 `CODEX_HOME` 时，两份配置写入该目录。修改这两份源文件后，重跑同一命令即可同步。
+
+首次安装会接管与源文件正文一致的旧 QA 角色和旧 Spec Kit 章节。已有同名自定义内容时，脚本保留原文并提示对应路径。后续同步只更新各自的托管区。新会话可直接要求「用 qa Agent 验收本次接口变更」。需要使用数据库时，由该会话提供相应的 MCP 连接。
+
+### 恢复 Spec Kit 用户级技能
+
+本配置使用 GitHub Spec Kit 1.4.9。Windows 新机准备好 `uv` 后，执行以下命令安装 CLI，再重开 PowerShell 使 `specify` 进入 PATH。[官方发行包](https://pypi.org/project/specify-cli/1.4.9/)
+
+```powershell
+uv tool install --python 3.12 'specify-cli==1.4.9'
+uv tool update-shell
+```
+
+在临时目录生成该版本的 Codex 技能，将完整技能目录复制到用户级位置。下面的命令保留已有的同名技能。
+
+```powershell
+$templateDir = Join-Path ([IO.Path]::GetTempPath()) ('speckit-codex-' + [guid]::NewGuid())
+specify init $templateDir --integration codex --script ps --non-interactive --ignore-agent-tools
+if ($LASTEXITCODE -ne 0) { throw 'Spec Kit 模板生成失败' }
+
+$skillsDir = Join-Path $env:USERPROFILE '.agents\skills'
+New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
+$skills = @(Get-ChildItem -LiteralPath (Join-Path $templateDir '.agents\skills') -Directory -Filter 'speckit-*')
+if ($skills.Count -ne 9) { throw '请核对 Spec Kit 版本和生成的技能目录' }
+foreach ($skill in $skills) {
+    $target = Join-Path $skillsDir $skill.Name
+    if (Test-Path -LiteralPath $target) { Write-Output "保留现有技能 $target"; continue }
+    Copy-Item -LiteralPath $skill.FullName -Destination $target -Recurse -ErrorAction Stop
+}
+```
+
+日常使用时从目标项目根目录运行 `$speckit-*`。首次在缺少 `.specify` 的项目执行功能工作流时，使用 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用原配置、模板和脚本。一般咨询直接答复。用户要求由 CLI 分派 Agent 工作流时，使用项目级 Codex 集成。
 
 ### 项目生成物
 
