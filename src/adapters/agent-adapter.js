@@ -14,9 +14,11 @@ class AgentAdapter {
 
   installSkillsAt(label, mode = "link") {
     const destination = this.skillsDirectory();
-    const result = installSkills(this.repository.skills(), destination, mode);
+    const result = installSkills(this.repository.skills(), destination, mode, this.repository.root, this.codexHome);
     this.output.log(`${label} Skills: ${destination}`);
     this.output.log(`  链接 ${result.linked.length} / 复制 ${result.copied.length} / 删除 ${result.removed.length} / 跳过 ${result.skipped.length}`);
+    if (result.skipped.length) this.output.warn?.(`保留本机自定义或已修改的 Skills: ${result.skipped.join(", ")}`);
+    for (const backup of result.backups) this.output.warn?.(`旧版 Skill 副本已备份: ${backup}`);
     return { destination, ...result };
   }
 
@@ -25,7 +27,9 @@ class AgentAdapter {
     const file = this.userMcpFile();
     const servers = this.repository.mcp().mcpServers || {};
     const apply = format === "toml" ? applyTomlMcpServers : applyJsonMcpServers;
-    const result = apply(file, servers);
+    const missing = this.repository.missingMcpLayers();
+    if (missing.length) this.output.warn?.(`缺少 ${missing.join(", ")} 层的 settings.json，保留未声明的连接`);
+    const result = apply(file, servers, { preserveMissing: missing.length > 0 });
     this.output.log(result.changed
       ? `${label} 用户级 MCP 已更新: ${file}（${result.servers.join(", ") || "无"}；需重启 ${label} 生效）`
       : `${label} 用户级 MCP 已是最新: ${file}`);
@@ -62,8 +66,12 @@ class AgentAdapter {
     throw new Error("子类必须实现 skillsDirectory()");
   }
 
+  installSkillFiles() {
+    throw new Error("子类必须实现 installSkillFiles()");
+  }
+
   installSkills() {
-    throw new Error("子类必须实现 installSkills()");
+    return this.installSkillFiles();
   }
 
   installProject() {

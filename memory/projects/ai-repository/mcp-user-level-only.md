@@ -3,9 +3,13 @@ id: ai-repository/mcp-user-level-only
 scope: project
 project: ai-repository
 feature: mcp-user-level-only
-updated: 2026-10-16
+updated: 2026-12-14
 tags: [mcp, user-level, adapters, cli, claude, codex, kiro]
 code_anchors:
+  - path: src/core/mcp-config.js
+    symbol: validateMcp
+  - path: src/core/repository-config.js
+    symbol: RepositoryConfig
   - path: src/core/user-mcp.js
     symbol: applyJsonMcpServers
   - path: src/core/user-mcp.js
@@ -22,16 +26,16 @@ MCP 统一为用户级，所有项目共用；`install` 不再生成任何项目
 
 ## 核心代码设计
 
-`user-mcp.js` 提供两种写法：JSON（Claude/Kiro）按 Server 名称浅合并，只覆盖仓库声明的同名 Server，保留本机自加 Server 与其他顶级键；TOML（Codex）无法安全键级合并，沿用 `# ai-repository:mcp:begin/end` 托管区整体替换，托管区外手写的同名 Server 优先保留并跳过。两者都在内容不变时不写文件，JSON 损坏时中止且不覆盖。`AgentAdapter.syncUserMcpAt(label, format)` 统一输出，各子类只实现 `userMcpFile()` 与 `syncUserMcp()`。
+`mcp init` 只补齐缺失的真实设置。个人模板提供 fastctx，公司模板提供 codegraph、mysql、mysql_qianyi。同步命令按需读取真实设置，校验结构、字段类型及占位符，支持 UTF-8 BOM。两层同名时公司优先。仅有一层时保留其他托管连接，两层齐全时按合并结果刷新 Codex 托管区。
 
-`mcp` 刻意不并入 `skills` 命令：Git Hook 自动同步会调用 `installSkills()`，若顺带改写 `~/.claude.json` 这类 Agent 运行时状态文件，风险过大。
+Claude 与 Kiro 的 JSON 按名称合并，保留其他键和另加的连接。Codex 使用 TOML 解析器对比写入前后配置，保留手写同名连接及表外设置，纯排版差异跳过写入。用户 MCP、角色与用户约定共用 CODEX_HOME。脚本使用同目录临时文件和同步锁，发布前复核用户文件是否已被修改。
 
 ## 踩过的坑 / 反复纠错点
 
-`~/.claude.json` 同时承载 Claude 的项目状态、OAuth 等运行时数据，绝不能整文件覆盖，只能合并 `mcpServers`。Claude 的作用域优先级是 local > project > user，旧项目 `.mcp.json` 中的同名 Server 会盖过用户级；Codex/Kiro 同理。因此 `install` 检测到旧项目级 MCP（Claude `.mcp.json`、Codex 含托管区标记的 `.codex/config.toml`、Kiro `.kiro/settings/mcp.json`）时只警告、不自动删除，删除需用户确认。
+旧版回退到模板会误用占位符。字符串替换可能解释密码中的特殊字符。只靠正则识别服务表会漏掉引号与尾部注释。读取设置失败时避免把原始 JSON、TOML 或凭据片段写进错误消息。
 
-JSON 合并不会移除仓库已删除的 Server，需手动清理，以免误删本机自加的 Server。
+`~/.claude.json` 还承载客户端状态。Git Hook、`skills` 与 `install` 都不写用户 MCP。旧项目级配置可能遮蔽用户级连接，检测到时提示并保留。JSON 合并不主动删除未声明的连接。
 
 ## 交叉验证提示
 
-2026-10-16 `node --test tests/ai-config.test.js` 20/20 通过；已用隔离 `AI_CONFIG_HOME` 实跑三端 `mcp` 写入与 `install` 不生成 MCP、遗留文件警告。真实用户目录尚未执行 `mcp`，pac-platform 的旧项目级 MCP 文件仍在。验证不涉及 MCP Server 连通性。
+复核 `tests/mcp.test.js` 与 `tests/doctor.test.js`，覆盖真实配置缺失、两层覆盖、特殊字符、损坏文件、并发更新和隔离路径。用合成设置实跑三端，真实连接仅核对配置等价性。只读自检不证明服务可达或数据库授权正确。

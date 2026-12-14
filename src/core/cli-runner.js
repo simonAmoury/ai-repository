@@ -1,7 +1,8 @@
 "use strict";
 
-const fs = require("fs");
-const { changedSkillFiles, installGitHooks } = require("./git-hooks");
+const { doctor } = require("./doctor");
+const { initMcp } = require("./mcp-config");
+const { changedSkillFiles, installGitHooks, syncChangedFiles } = require("./git-hooks");
 const { ensureScaffold, status: memoryStatus } = require("./memory-store");
 
 function parseInvocation(argv) {
@@ -17,13 +18,7 @@ function dispatchHooks({ action, args, adapters, repositoryRoot, output }) {
   }
   if (action === "sync-skills") {
     const changed = changedSkillFiles(repositoryRoot, args[0], args[1]);
-    if (!changed.length) return;
-    output.log(`[ai-repository] 检测到 Skill 更新: ${changed.join(", ")}`);
-    const installedAdapters = Object.values(adapters)
-      .filter((adapter) => fs.existsSync(adapter.skillsDirectory()));
-    for (const adapter of installedAdapters) adapter.installSkills();
-    if (!installedAdapters.length) output.log("[ai-repository] 尚未安装用户级 Skills，跳过自动同步");
-    return;
+    return syncChangedFiles(repositoryRoot, changed, adapters, output);
   }
   throw new Error(`不支持的 Hook 操作: ${action}`);
 }
@@ -58,7 +53,7 @@ function dispatchMemory({ action, repositoryRoot, output }) {
 
 function dispatchAgent({ agentName, normalizedAgent, action, args, adapters }) {
   const adapter = adapters[normalizedAgent];
-  if (!adapter) throw new Error(`不支持的 Agent: ${agentName}（仅支持 claude、codex、kiro）`);
+  if (!Object.hasOwn(adapters, normalizedAgent)) throw new Error(`不支持的 Agent: ${agentName}（仅支持 claude、codex、kiro）`);
   if (action === "skills") adapter.installSkills();
   else if (action === "install") adapter.installProject(args[0] || process.cwd());
   else if (action === "mcp") adapter.syncUserMcp();
@@ -67,6 +62,14 @@ function dispatchAgent({ agentName, normalizedAgent, action, args, adapters }) {
 
 function dispatchInvocation({ agentName, action, args, adapters, repositoryRoot, output = console }) {
   const normalizedAgent = agentName.toLowerCase();
+  if (normalizedAgent === "doctor" || action === "doctor") {
+    const agent = normalizedAgent === "doctor" ? (action === "help" ? null : action.toLowerCase()) : normalizedAgent;
+    if (args.length > 1) throw new Error("用法: doctor [codex|claude|kiro] [项目目录]");
+    return doctor({ adapters, repositoryRoot, agent, project: args[0], output });
+  }
+  if (normalizedAgent === "mcp" && action === "init") {
+    return initMcp(repositoryRoot, adapters.codex.homeDir, output);
+  }
   if (normalizedAgent === "hooks") {
     dispatchHooks({ action, args, adapters, repositoryRoot, output });
     return;

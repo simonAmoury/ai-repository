@@ -2,7 +2,8 @@
 name: terminal-title
 description: Automatically updates the terminal window title to reflect the current high-level task. Use when starting a new terminal-based coding-agent session, and use when the user switches to a distinctly new high-level task (e.g. from "API Integration" to "Database Migration"). Useful when several agent terminals are open at once and their titles would otherwise be indistinguishable.
 allowed-tools: "Bash(bash scripts/set_title.sh:*), Bash(powershell -File scripts/set_title.ps1:*)"
-version: "1.2.0"
+metadata:
+  version: "1.2.0"
 ---
 
 # Terminal Title

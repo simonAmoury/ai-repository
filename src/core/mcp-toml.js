@@ -1,48 +1,49 @@
 "use strict";
 
-function key(value) {
-  return /^[A-Za-z0-9_-]+$/.test(value) ? value : JSON.stringify(value);
-}
+const toml = require("../vendor/smol-toml-1.9.1.cjs");
+const { isRecord } = require("./files");
 
-function string(value) {
-  return JSON.stringify(String(value));
-}
-
-function array(values) {
-  return `[${values.map(string).join(", ")}]`;
-}
-
-function inlineTable(value) {
-  return `{ ${Object.entries(value).map(([name, item]) => `${key(name)} = ${string(item)}`).join(", ")} }`;
-}
-
-function findExistingServers(content) {
-  const names = new Set();
-  const pattern = /^\s*\[mcp_servers\.([^\]]+)\]\s*$/gm;
-  for (const match of content.matchAll(pattern)) names.add(match[1].replace(/^"|"$/g, ""));
-  return names;
-}
-
-function renderMcpServers(servers, existingContent = "") {
-  const existing = findExistingServers(existingContent);
-  const rendered = [];
-  const skipped = [];
-
-  for (const name of Object.keys(servers).sort()) {
-    if (existing.has(name)) {
-      skipped.push(name);
-      continue;
-    }
-    const config = servers[name] || {};
-    const lines = [`[mcp_servers.${key(name)}]`];
-    if (config.command) lines.push(`command = ${string(config.command)}`);
-    if (Array.isArray(config.args) && config.args.length) lines.push(`args = ${array(config.args)}`);
-    if (config.url) lines.push(`url = ${string(config.url)}`);
-    if (config.env && Object.keys(config.env).length) lines.push(`env = ${inlineTable(config.env)}`);
-    rendered.push(lines.join("\n"));
+function parseToml(content, file = "TOML") {
+  try {
+    return toml.parse(content.replace(/^\uFEFF/, ""));
+  } catch {
+    throw new Error(`TOML 无法解析，请检查语法、表名或重复定义: ${file}`);
   }
-
-  return { text: rendered.join("\n\n"), skipped };
 }
 
-module.exports = { renderMcpServers };
+function parseServers(content, file) {
+  const { mcp_servers: servers = {} } = parseToml(content, file);
+  if (!isRecord(servers) || !Object.values(servers).every(isRecord)) {
+    throw new Error(`mcp_servers 必须是配置表: ${file}`);
+  }
+  return servers;
+}
+
+function codexFields(config) {
+  // Codex 通过 command / url 判断传输类型。保留其他设置及其原本的数据类型。
+  const { type, disabled, headers, ...fields } = config;
+  if (disabled !== undefined && fields.enabled === undefined) fields.enabled = !disabled;
+  if (headers !== undefined && fields.http_headers === undefined) fields.http_headers = headers;
+  return fields;
+}
+
+function renderMcpServers(servers, existingContent = "", file) {
+  const existing = parseServers(existingContent, file);
+  const skipped = [];
+  const desired = Object.create(null);
+  for (const name of Object.keys(servers).sort()) {
+    if (Object.hasOwn(existing, name)) skipped.push(name);
+    else desired[name] = codexFields(servers[name]);
+  }
+  let text = "";
+  if (Object.keys(desired).length) {
+    try {
+      text = toml.stringify({ mcp_servers: desired }).trimEnd();
+    } catch {
+      throw new Error(`MCP 配置无法转换为 TOML，请核对字段类型: ${file}`);
+    }
+  }
+  return { text, skipped };
+}
+
+module.exports = { parseServers, parseToml, renderMcpServers };

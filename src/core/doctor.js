@@ -1,0 +1,152 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { isDeepStrictEqual } = require("node:util");
+const { mergeUserSettings, readSettings } = require("./claude-user-settings");
+const { planCodexUserConfig, ROLES_MANIFEST } = require("./codex-user-config");
+const { statIfPresent } = require("./files");
+const { git } = require("./git-command");
+const { DEFAULT_DOC_BYTES } = require("./inline-rules");
+const { checkSqlGuard } = require("./project-support");
+const { belongsToRepository, managedState, MANIFEST, readManifest, treeHash } = require("./skill-installer");
+const { SPEC_KIT_HELP, specKitStatus } = require("./spec-kit");
+const { planJsonMcp, planTomlMcp } = require("./user-mcp");
+
+// 仅查找可执行文件，不启动任何 MCP、不访问网络、不回显命令参数和环境变量。
+function available(command) {
+  const dirs = path.isAbsolute(command) ? [""] : (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  const suffixes = process.platform === "win32" ? ["", ...(process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";")] : [""];
+  return dirs.some((dir) => suffixes.some((ext) => {
+    const file = path.join(dir.replace(/^"|"$/g, ""), command + ext);
+    try {
+      fs.accessSync(file, fs.constants.X_OK);
+      return fs.statSync(file).isFile();
+    } catch { return false; }
+  }));
+}
+
+function checkSkills(adapter, name, report) {
+  const { repository } = adapter;
+  const dir = adapter.skillsDirectory();
+  if (!belongsToRepository(dir, repository.root, adapter.codexHome)) {
+    report.error(`${name} 未登记到当前仓库，请执行 ${name} skills`);
+    return;
+  }
+  const records = readManifest(dir).skills;
+  const expected = repository.skills();
+  for (const { name: skill, dir: source } of expected) {
+    const target = path.join(dir, skill);
+    const record = Object.hasOwn(records, skill) ? records[skill] : undefined;
+    const state = managedState(target, record);
+    if (state === "conflict") {
+      report.warn(`${name} 的 ${skill} 为本地独立或已修改的技能，保留现有文件`);
+    } else if (state !== "managed" || path.relative(source, record.source)
+        || !fs.existsSync(path.join(target, "SKILL.md")) || (name === "kiro" && record.mode !== "copy")
+        || (record.mode === "copy" && treeHash(source) !== record.sha256)) {
+      report.error(`${name} 的 ${skill} 缺失、来源有变化或副本过期，请执行 ${name} skills`);
+    }
+  }
+  for (const skill of Object.keys(records)) {
+    if (!expected.some((item) => item.name === skill)) report.warn(`${name} 仍登记已下架的 ${skill}，请核对本机副本`);
+  }
+  report.info(`${name} 已检查 ${expected.length} 个共享技能，目录 ${dir}`);
+}
+
+function checkCodex(adapter, report) {
+  const root = adapter.repository.root;
+  const changes = planCodexUserConfig(root, adapter.codexHome, report);
+  const drift = changes.filter(({ file, content }) => path.basename(file) !== ROLES_MANIFEST
+    && (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null) !== content);
+  if (drift.length) report.error(`Codex 用户配置待同步，执行 codex skills 处理 ${drift.map((c) => path.basename(c.file)).join(", ")}`);
+  const names = changes.filter((item) => item.content !== null && item.file.endsWith(".toml"))
+    .map(({ file }) => path.basename(file, ".toml"));
+  report.info(`Codex 托管角色 ${names.length} 个（${names.join(", ")}）`);
+  if (!fs.existsSync(path.join(root, "personal", "codex", "spec-kit.md"))) return;
+  const { missing, custom } = specKitStatus(adapter.skillsDirectory());
+  if (missing.length || custom.length || !available("specify")) {
+    if (missing.length) report.error(`Spec Kit 缺少 ${missing.join(", ")}`);
+    if (custom.length) report.warn(`请检查已有目录 ${custom.join(", ")} 的 SKILL.md`);
+    if (!available("specify")) report.error("PATH 中未找到 specify");
+    report.info(SPEC_KIT_HELP);
+  } else report.info("Spec Kit 九个技能和 specify 命令均已找到");
+}
+
+function checkMcp(adapter, name, report) {
+  const { repository } = adapter;
+  const missing = repository.missingMcpLayers();
+  if (missing.length === 2) {
+    report.warn(`${name} 未配置仓库 MCP，需要时执行 mcp init 并填写 settings.json`);
+    return;
+  }
+  const servers = repository.mcp().mcpServers;
+  const file = adapter.userMcpFile();
+  const plan = name === "codex" ? planTomlMcp(file, servers, { preserveMissing: missing.length > 0 })
+    : planJsonMcp(file, servers);
+  if (missing.length) report.info(`${name} 仅使用已配置的层，缺少 ${missing.join(", ")} 的 settings.json`);
+  if (plan.skipped.length) report.warn(`${name} 使用手写的同名 MCP 配置: ${plan.skipped.join(", ")}`);
+  if (plan.changed) report.warn(`${name} 用户级 MCP 与仓库有差异，核对后执行 ${name} mcp`);
+  for (const [alias, server] of Object.entries(servers)) {
+    if (server.command && !plan.skipped.includes(alias) && !available(server.command)) {
+      report.warn(`${name} 的 ${alias} 可执行文件未找到，请检查安装位置或 PATH`);
+    }
+  }
+  report.info(`${name} 仓库声明的 MCP: ${Object.keys(servers).sort().join(", ") || "无"}（未连接）`);
+}
+
+function checkProject(adapter, name, project, report) {
+  const { changes } = adapter.planProject(project);
+  if (changes.some(({ expected, content }) => content !== expected)) {
+    report.error(`${name} 项目规则缺失或已过期，请执行 ${name} install "${project}"`);
+  }
+  if (name === "codex") {
+    const bytes = Buffer.byteLength(changes[0].expected ?? "");
+    report.info(`项目 AGENTS.md 为 ${bytes} 字节`);
+    if (bytes > DEFAULT_DOC_BYTES) report.warn("项目规则超过默认 32 KiB，请检查 project_doc_max_bytes 和上级规则占用");
+  }
+}
+
+function doctor({ adapters, repositoryRoot, agent, project, output = console }) {
+  const selected = agent ? [agent] : Object.keys(adapters)
+    .filter((name) => statIfPresent(path.join(adapters[name].skillsDirectory(), MANIFEST)));
+  if (!selected.length) selected.push("codex");
+  let errors = 0, warnings = 0;
+  const report = {
+    info(message) { output.log("[INFO] " + message); },
+    warn(message) { warnings++; output.warn("[WARN] " + message); },
+    error(message) { errors++; output.error("[ERROR] " + message); },
+  };
+  const check = (callback) => {
+    try { callback(); } catch (error) { report.error(error.message); }
+  };
+  report.info(`Node ${process.version}，仓库 ${repositoryRoot}`);
+  if (!available("git")) report.warn("PATH 中未找到 git，Git Hook 与本地排除规则不可用");
+  else if (fs.existsSync(path.join(repositoryRoot, ".git"))) {
+    let hooks = "";
+    try { hooks = git(repositoryRoot, ["config", "--local", "--get", "core.hooksPath"]); } catch {}
+    if (hooks !== ".githooks") report.warn("当前仓库未启用 .githooks，需要自动同步时执行 hooks install");
+  }
+  for (const name of selected) {
+    if (!Object.hasOwn(adapters, name)) throw new Error(`不支持的 Agent: ${name}`);
+    const adapter = adapters[name];
+    check(() => checkSkills(adapter, name, report));
+    if (name === "codex") check(() => checkCodex(adapter, report));
+    if (name === "claude") check(() => {
+      const current = readSettings(adapter.userSettingsFile());
+      if (!isDeepStrictEqual(current, mergeUserSettings(current, adapter.repository.claudeUserSettings()))) {
+        report.warn("Claude 用户设置待同步，请执行 claude skills");
+      }
+    });
+    check(() => checkMcp(adapter, name, report));
+    if (project) check(() => checkProject(adapter, name, project, report));
+  }
+  if (project) {
+    const issue = checkSqlGuard(path.resolve(project, "sql-guard.json"));
+    if (issue) report.warn(`${issue}。按项目约定暂停使用 SQL MCP。`);
+    else report.info("项目 SQL 白名单结构有效，数据库授权需独立核对");
+  }
+  output.log(`检查完成，${errors} 个错误，${warnings} 个提示。未写入配置或执行 SQL。`);
+  return { errors, warnings };
+}
+
+module.exports = { available, doctor };

@@ -2,7 +2,8 @@
 name: extract-login-web-content
 description: 把需登录才能访问的网页内容提取成本地结构化文件时使用。适用于飞书/Notion/语雀/Confluence 等在线文档、后台管理系统页面、SPA 富文本编辑器，以及需要抓取页面接口响应或 WebSocket 帧的场景。当用户要求「把这个文档导出成 md」「读一下这个需要登录的链接」「抓一下这个页面的接口数据」，或目标正文不是 DOM 里现成文本（富文本编辑器、虚拟滚动、块结构表格）时，加载本 skill，套用基于 Chrome DevTools Protocol 的标准流程。
 allowed-tools: "Bash(node:*), PowerShell(msedge:*), Read, Write, Glob, Grep, AskUserQuestion"
-version: "1.3.0"
+metadata:
+  version: "1.3.0"
 ---
 
 # 提取需登录页面 / 富文本编辑器正文

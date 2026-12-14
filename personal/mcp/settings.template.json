@@ -1,28 +1,5 @@
 {
   "mcpServers": {
-    "mysql": {
-      "type": "stdio",
-      "command": "uvx",
-      "args": [
-        "--from",
-        "mysql-mcp-server",
-        "mysql_mcp_server"
-      ],
-      "env": {
-        "MYSQL_HOST": "<your-host>",
-        "MYSQL_PORT": "3306",
-        "MYSQL_USER": "<your-user>",
-        "MYSQL_PASSWORD": "<your-password>"
-      }
-    },
-    "codegraph": {
-      "type": "stdio",
-      "command": "codegraph",
-      "args": [
-        "serve",
-        "--mcp"
-      ]
-    },
     "fastctx": {
       "type": "stdio",
       "command": "<your-home>/.fastctx/bin/fastctx.exe",

@@ -2,7 +2,8 @@
 name: managing-memory
 description: 读写跨会话长期记忆时使用。当需要在开始一个开发任务前查历史经验、把已完成任务的核心逻辑/设计/踩坑沉淀下来、或记录跨项目通用的反复犯错点时，加载本 skill，套用统一的记忆库位置、文件格式与「先查记忆→与最新代码交叉验证→再动手」的流程。适用于 Claude / Codex / Kiro，记忆库统一存放在 ai-repository/memory。
 allowed-tools: "Bash(node:*), Read, Write, Glob, Grep"
-version: "1.2.0"
+metadata:
+  version: "1.2.0"
 ---
 
 # 长期记忆管理
@@ -41,7 +42,7 @@ version: "1.2.0"
    node <本 skill 目录>/resources/resolve-memory-root.js
    ```
 
-   脚本从自身位置向上查找 ai-repository 根并打印 `memory` 绝对路径。
+   脚本从自身位置向上查找 ai-repository 根并打印 `memory` 绝对路径。实体副本会通过安装目录的 `.ai-repository-skills.json` 定位来源。仓库迁移后先重新执行对应的 `skills` 命令。
 3. 若知道 ai-repository 位置：`node <ai-repository>/scripts/ai-config.js memory status`，
    会打印记忆库根目录、全局教训条目数、各项目记忆清单。
 

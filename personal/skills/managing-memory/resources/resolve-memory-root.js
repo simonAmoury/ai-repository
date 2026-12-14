@@ -7,8 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 
-function resolveMemoryRoot() {
-  let dir = fs.realpathSync(__dirname);
+function findMemory(dir) {
   for (;;) {
     const hasMemory = fs.existsSync(path.join(dir, "memory"));
     const hasScript = fs.existsSync(path.join(dir, "scripts", "ai-config.js"));
@@ -16,6 +15,24 @@ function resolveMemoryRoot() {
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
+  }
+}
+
+function resolveMemoryRoot() {
+  const real = fs.realpathSync(__dirname);
+  const root = findMemory(real);
+  if (root) return root;
+  // Kiro 和未取得链接权限的安装使用实体副本，真实来源由同级安装清单记录。
+  const manifest = path.resolve(real, "..", "..", ".ai-repository-skills.json");
+  if (!fs.existsSync(manifest)) return null;
+  try {
+    const value = JSON.parse(fs.readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""));
+    const record = value.skills?.["managing-memory"];
+    if (value.generatedBy !== "ai-repository" || value.version !== 1 || record?.mode !== "copy"
+        || !path.isAbsolute(record.source) || path.basename(record.source) !== "managing-memory") return null;
+    return findMemory(fs.realpathSync(record.source));
+  } catch {
+    return null;
   }
 }
 

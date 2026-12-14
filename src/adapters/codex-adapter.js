@@ -3,19 +3,17 @@
 const fs = require("fs");
 const path = require("path");
 const { AgentAdapter } = require("./agent-adapter");
-const { writeText } = require("../core/files");
-const { renderInlineRules } = require("../core/inline-rules");
-const { updateManagedBlock } = require("../core/managed-block");
+const { applyChanges } = require("../core/files");
+const { DEFAULT_DOC_BYTES, projectRulesContent, renderInlineRules } = require("../core/inline-rules");
 const { installProjectSupportFiles } = require("../core/project-support");
 const { TOML_START } = require("../core/user-mcp");
+const { restoreSpecKit } = require("../core/spec-kit");
 const { installCodexUserConfig } = require("../core/codex-user-config");
-
-const AGENTS_START = "<!-- ai-repository:begin (自动生成，请勿手动编辑此区块) -->";
-const AGENTS_END = "<!-- ai-repository:end -->";
 
 class CodexAdapter extends AgentAdapter {
   constructor(options) {
     super(options);
+    this.runSpecify = options.runSpecify;
     this.codexHome = options.codexHome || path.join(this.homeDir, ".codex");
   }
 
@@ -24,19 +22,31 @@ class CodexAdapter extends AgentAdapter {
   }
 
   userMcpFile() {
-    return path.join(this.homeDir, ".codex", "config.toml");
+    return path.join(this.codexHome, "config.toml");
+  }
+
+  installSkillFiles() {
+    return this.installSkillsAt("Codex");
+  }
+
+  syncUserConfig(scope) {
+    return installCodexUserConfig(this.repository.root, this.codexHome, this.output, scope);
   }
 
   installSkills() {
-    installCodexUserConfig(this.repository.root, this.codexHome, this.output);
-    return this.installSkillsAt("Codex");
+    this.syncUserConfig();
+    const result = this.installSkillFiles();
+    if (fs.existsSync(path.join(this.repository.root, "personal", "codex", "spec-kit.md"))) {
+      restoreSpecKit(result.destination, this.output, this.runSpecify);
+    }
+    return result;
   }
 
   syncUserMcp() {
     return this.syncUserMcpAt("Codex", "toml");
   }
 
-  installProject(projectDir) {
+  planProject(projectDir) {
     const project = this.resolveProjectDir(projectDir);
 
     // Codex 将完整规则写入 AGENTS.md；个人在前、公司在后，确保公司规则优先。
@@ -46,15 +56,26 @@ class CodexAdapter extends AgentAdapter {
     const projectTemplate = [
       "# 项目级规范",
       "",
-      "<!-- 在此添加项目特有规则；项目规则优先于上方通用规范。 -->",
+      "<!-- 在此添加项目特有规则，项目规则优先于通用规范。 -->",
       "",
       "（暂无项目特有规则）",
       "",
     ].join("\n");
-    const currentAgents = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, "utf8") : projectTemplate;
-    writeText(agentsFile, updateManagedBlock(currentAgents, AGENTS_START, AGENTS_END, body, "prepend"));
+    const expected = fs.existsSync(agentsFile) ? fs.readFileSync(agentsFile, "utf8") : null;
+    const content = projectRulesContent(expected ?? projectTemplate, body);
+    return { project, agentsFile, changes: [{ file: agentsFile, content, expected }] };
+  }
 
-    const guardFile = installProjectSupportFiles(this.repository, project, []);
+  installProject(projectDir) {
+    const { project, agentsFile, changes } = this.planProject(projectDir);
+    const { content } = changes[0];
+    const bytes = Buffer.byteLength(content);
+    if (bytes > DEFAULT_DOC_BYTES) {
+      this.output.warn?.(`AGENTS.md 共 ${bytes} 字节，超过默认 32 KiB，请精简或核对 project_doc_max_bytes。`);
+    }
+    applyChanges(changes);
+
+    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output);
     const legacyConfig = path.join(project, ".codex", "config.toml");
     if (fs.existsSync(legacyConfig) && fs.readFileSync(legacyConfig, "utf8").includes(TOML_START)) {
       this.warnLegacyProjectMcp([legacyConfig]);

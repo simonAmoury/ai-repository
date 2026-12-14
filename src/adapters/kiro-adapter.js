@@ -3,13 +3,9 @@
 const fs = require("fs");
 const path = require("path");
 const { AgentAdapter } = require("./agent-adapter");
-const { writeText } = require("../core/files");
-const { renderInlineRules } = require("../core/inline-rules");
-const { updateManagedBlock } = require("../core/managed-block");
+const { applyChanges } = require("../core/files");
+const { projectRulesContent, renderInlineRules } = require("../core/inline-rules");
 const { installProjectSupportFiles } = require("../core/project-support");
-
-const STEERING_START = "<!-- ai-repository:begin (自动生成，请勿手动编辑此区块) -->";
-const STEERING_END = "<!-- ai-repository:end -->";
 
 class KiroAdapter extends AgentAdapter {
   skillsDirectory() {
@@ -22,7 +18,7 @@ class KiroAdapter extends AgentAdapter {
 
   // Kiro 的 skill 扫描是 readdir(withFileTypes) + isDirectory() 过滤，
   // junction 会被判成 link 而整条跳过，因此必须落实体目录而非链接。
-  installSkills() {
+  installSkillFiles() {
     return this.installSkillsAt("Kiro", "copy");
   }
 
@@ -30,7 +26,7 @@ class KiroAdapter extends AgentAdapter {
     return this.syncUserMcpAt("Kiro", "json");
   }
 
-  installProject(projectDir) {
+  planProject(projectDir) {
     const project = this.resolveProjectDir(projectDir);
 
     // Kiro steering 的 #[[file:...]] 只能引用工作区内文件，无法指向本仓库，
@@ -39,10 +35,16 @@ class KiroAdapter extends AgentAdapter {
 
     // Kiro steering 是多文件目录，项目自有规则放在同目录其他 .md 中，本文件只承载 ai-repository 托管区。
     const steeringFile = path.join(project, ".kiro", "steering", "ai-repository.md");
-    const currentSteering = fs.existsSync(steeringFile) ? fs.readFileSync(steeringFile, "utf8") : "";
-    writeText(steeringFile, updateManagedBlock(currentSteering, STEERING_START, STEERING_END, body, "prepend"));
+    const expected = fs.existsSync(steeringFile) ? fs.readFileSync(steeringFile, "utf8") : null;
+    const content = projectRulesContent(expected ?? "", body);
+    return { project, steeringFile, changes: [{ file: steeringFile, content, expected }] };
+  }
 
-    const guardFile = installProjectSupportFiles(this.repository, project, []);
+  installProject(projectDir) {
+    const { project, steeringFile, changes } = this.planProject(projectDir);
+    applyChanges(changes);
+
+    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output);
     const legacyMcp = path.join(project, ".kiro", "settings", "mcp.json");
     if (fs.existsSync(legacyMcp)) this.warnLegacyProjectMcp([legacyMcp]);
 

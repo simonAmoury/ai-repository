@@ -1,8 +1,8 @@
 {
   "enabled": true,
   "name": "MySQL SQL Audit Log",
-  "description": "Logs every SQL query executed via the MySQL MCP tool to logs/sql-audit.log in the project root directory.",
-  "version": "1",
+  "description": "在项目本地记录通过 SQL MCP 执行的语句，不提交审计日志。",
+  "version": "2",
   "when": {
     "type": "postToolUse",
     "toolTypes": [
@@ -11,6 +11,6 @@
   },
   "then": {
     "type": "askAgent",
-    "prompt": "A SQL query was just executed via the MySQL MCP tool. Append a log entry to the file logs/sql-audit.log (relative to the current project root directory) with the following format:\n\n[YYYY-MM-DD HH:mm:ss] SQL: <the exact SQL query that was executed>\n\nExtract the SQL from the tool call that just completed. Create the logs/ directory if it doesn't exist. Append the entry to the end of the file (create the file first if it does not exist). Do NOT include the query result in the log, only the SQL statement itself."
+    "prompt": "每次通过 SQL MCP 执行语句后，向项目根目录 logs/sql-audit.log 追加一行，缺少目录或文件时创建。不覆盖历史记录，不提交日志。格式为 [YYYY-MM-DD HH:mm:ss] SQL: <实际执行的 SQL>，记录真实语句，凭据、令牌和敏感个人信息脱敏，不写查询结果。写入失败要明确报告。"
   }
 }

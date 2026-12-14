@@ -2,7 +2,6 @@
 
 const assert = require("node:assert/strict");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const childProcess = require("child_process");
 const test = require("node:test");
@@ -17,20 +16,21 @@ const { ClaudeAdapter } = require("../src/adapters/claude-adapter");
 const { CodexAdapter } = require("../src/adapters/codex-adapter");
 const { KiroAdapter } = require("../src/adapters/kiro-adapter");
 
-const repositoryRoot = path.resolve(__dirname, "..");
-
-function workspace(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ai-config-test-"));
-  const home = path.join(root, "home");
-  const project = path.join(root, "project");
-  fs.mkdirSync(home, { recursive: true });
-  fs.mkdirSync(project, { recursive: true });
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  return { root, home, project };
-}
+const { repositoryRoot, workspace } = require("./helpers");
 
 function silentOutput() {
   return { log() {}, warn() {} };
+}
+
+// MCP 用例只使用临时配置，避免读取开发机凭据或依赖被 Git 忽略的设置。
+function mcpFixture(t) {
+  const { root } = workspace(t);
+  const dir = path.join(root, "company", "mcp");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({
+    mcpServers: { mysql: { command: "test-mysql" }, codegraph: { command: "test-codegraph" } },
+  }));
+  return new RepositoryConfig(root);
 }
 
 function git(repo, ...args) {
@@ -41,9 +41,9 @@ function git(repo, ...args) {
   ).trim();
 }
 
-test("统一配置按公司优先合并 MCP 与 Skill", () => {
+test("统一配置按公司优先合并 MCP 与 Skill", (t) => {
   const repository = new RepositoryConfig(repositoryRoot);
-  const mcp = repository.mcp().mcpServers;
+  const mcp = mcpFixture(t).mcp().mcpServers;
   const skills = repository.skills();
   assert.ok(mcp.mysql);
   assert.ok(mcp.codegraph);
@@ -82,6 +82,7 @@ test("Claude 适配保持原入口、用户级 Skills 与项目生成物，不�
 test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (t) => {
   const { home, project } = workspace(t);
   const adapter = new CodexAdapter({
+    runSpecify: () => ({ status: 1 }),
     repository: new RepositoryConfig(repositoryRoot),
     homeDir: home,
     output: silentOutput(),
@@ -106,21 +107,21 @@ test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (
   assert.ok(fs.existsSync(path.join(skills.destination, "write-online-sop", "SKILL.md")));
 });
 
-test("codex skills 在新机器安装五个角色和 Spec Kit 用户约定，重复执行内容一致", (t) => {
+test("codex skills 在新机器安装原有角色、reviewer 和 Spec Kit 用户约定，重复执行内容一致", (t) => {
   const { home, project } = workspace(t);
   const codexHome = path.join(home, ".codex");
   const script = path.join(repositoryRoot, "scripts", "ai-config.js");
   function runInstall() {
     childProcess.execFileSync(process.execPath, [script, "codex", "skills"], {
       cwd: project,
-      env: { ...process.env, AI_CONFIG_HOME: home, CODEX_HOME: codexHome },
+      env: { ...process.env, PATH: path.dirname(process.execPath), AI_CONFIG_HOME: home, CODEX_HOME: codexHome },
       stdio: "pipe",
     });
   }
 
   runInstall();
   const agentsDir = path.join(codexHome, "agents");
-  const names = ["backend", "frontend", "ops", "product", "qa"];
+  const names = ["backend", "frontend", "ops", "product", "qa", "reviewer"];
   assert.deepEqual(fs.readdirSync(agentsDir).sort(), names.map((name) => name + ".toml"));
   const roles = new Map();
   for (const name of names) {
@@ -166,6 +167,7 @@ test("Codex 接管相同的旧 QA 和 Spec Kit 约定，后续更新保留其他
 
   function install() {
     const adapter = new CodexAdapter({
+    runSpecify: () => ({ status: 1 }),
       repository: new RepositoryConfig(repo), homeDir: home, output: silentOutput(),
     });
     adapter.installSkills();
@@ -195,6 +197,7 @@ test("Codex 跳过手写同名 QA 和自定义 Spec Kit 章节并提示冲突", 
   fs.writeFileSync(rulesFile, rules);
   const warnings = [];
   const adapter = new CodexAdapter({
+    runSpecify: () => ({ status: 1 }),
     repository: new RepositoryConfig(repositoryRoot),
     homeDir: home,
     output: { log() {}, warn(message) { warnings.push(message); } },
@@ -276,7 +279,7 @@ test("Kiro 用户级 MCP 写入 JSON 并按名称合并仓库 Server", (t) => {
   fs.writeFileSync(userMcp, JSON.stringify({ mcpServers: { manual: { command: "manual-tool" } } }), "utf8");
 
   const adapter = new KiroAdapter({
-    repository: new RepositoryConfig(repositoryRoot),
+    repository: mcpFixture(t),
     homeDir: home,
     output: silentOutput(),
   });
@@ -301,7 +304,8 @@ test("Codex 用户级 MCP 写入 TOML 托管区并跳过手写同名 Server", (t
   );
 
   const adapter = new CodexAdapter({
-    repository: new RepositoryConfig(repositoryRoot),
+    runSpecify: () => ({ status: 1 }),
+    repository: mcpFixture(t),
     homeDir: home,
     output: silentOutput(),
   });
@@ -328,7 +332,7 @@ test("Claude 用户级 MCP 写入 ~/.claude.json 并合并现有内容", (t) => 
   }, null, 2), "utf8");
 
   const adapter = new ClaudeAdapter({
-    repository: new RepositoryConfig(repositoryRoot),
+    repository: mcpFixture(t),
     homeDir: home,
     output: silentOutput(),
   });
@@ -346,7 +350,7 @@ test("Claude 用户级 MCP 写入 ~/.claude.json 并合并现有内容", (t) => 
 test("Claude 用户级 MCP 在文件缺失时新建、在 JSON 损坏时中止", (t) => {
   const { home } = workspace(t);
   const adapter = new ClaudeAdapter({
-    repository: new RepositoryConfig(repositoryRoot),
+    repository: mcpFixture(t),
     homeDir: home,
     output: silentOutput(),
   });
@@ -511,9 +515,8 @@ test("RepositoryConfig 保持配置选择、层级覆盖与稳定排序", (t) =>
   ]);
   assert.deepEqual(repository.mcp(), {
     mcpServers: {
-      shared: { command: "company" },
+      shared: { command: "personal-real" },
       personal: { command: "personal" },
-      company: { command: "company" },
     },
   });
   assert.deepEqual(repository.skills().map((skill) => `${skill.name}:${skill.layer}`), [

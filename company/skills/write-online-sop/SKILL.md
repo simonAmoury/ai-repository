@@ -1,7 +1,8 @@
 ---
 name: write-online-sop
 description: 生成或更新「上线 SOP（Standard Operating Procedure）」文档时使用。当用户要求编写/补充上线部署文档、发布清单、变更上线说明，或当一次迭代涉及 Apollo 配置、飞书卡片模板、DDL、第三方接口约定等需要人工在外部平台操作才能生效的改动、需要沉淀上线步骤时，加载本 skill 以套用统一的格式与规范。适用于中文技术团队的服务发布场景。
-version: "1.0.0"
+metadata:
+  version: "1.0.0"
 ---
 
 # 上线 SOP 编写规范

@@ -1,182 +1,57 @@
 # AI Repository
 
-公司级与个人级 AI 配置的单一事实来源，通过统一核心转换为 Claude Code、Codex 或 Kiro 所需格式。
+集中维护 Claude Code、Codex、Kiro 的用户技能、角色、项目规则和 MCP 配置。仓库内的源文件负责分发，项目手写规则优先于公司规则，公司规则优先于个人规则。同名技能和 MCP Server 以公司层为准。
 
-## 分层与优先级
+## 新机器快速接入
 
-```text
-项目级 > 公司级（company/） > 个人级（personal/）
-```
-
-- `company/`：公司规则、MCP、Skills，优先级高于个人配置。
-- `personal/`：个人规则、MCP、Skills 和 Codex 角色提示词。
-- 同名 MCP Server 和 Skill 由公司级覆盖个人级。
-- 当前适配 Claude Code、Codex 与 Kiro。
-
-## 目录结构
-
-```text
-ai-repository/
-├── .githooks/                    # Skill 变化后的用户级自动同步 Hook
-├── company/
-│   ├── mcp/
-│   ├── rules/
-│   └── skills/
-├── personal/
-│   ├── codex/                 # 用户级角色提示词和 Spec Kit 约定
-│   ├── mcp/
-│   ├── rules/
-│   └── skills/
-├── src/
-│   ├── core/                 # 统一加载、合并、转换和文件处理
-│   └── adapters/             # Claude/Codex/Kiro 策略适配器
-├── scripts/
-│   └── ai-config.js          # 唯一入口
-└── tests/
-```
-
-## 新机器首次配置
-
-Git 不会随仓库自动启用已提交的 `.githooks`。因此，每次在新机器首次克隆 `ai-repository` 后，需要完成一次用户级 Skill 安装和 Hook 注册：
+需要 Node.js 18.19 或更新版本和 Git。命令从 ai-repository 根目录执行，入口为 [scripts/ai-config.js](scripts/ai-config.js)，无需运行 npm install。Windows 下使用 Spec Kit 时，先准备 uv 和 [Specify CLI 1.4.9](https://pypi.org/project/specify-cli/1.4.9/)。
 
 ```powershell
-git clone git@github.com:simonAmoury/ai-repository.git D:\hub\ai-repository
-cd D:\hub\ai-repository
-
-# 创建本机公司级 MCP 真实配置，并填写主机、用户名、密码等真实值
-Copy-Item company\mcp\settings.template.json company\mcp\settings.json
-# 编辑 company\mcp\settings.json 后，再写入用户级 MCP
-
-# 按实际使用的 Agent 安装用户级 Skills、settings 和 MCP；不使用的 Agent 可以跳过
-node scripts\ai-config.js claude skills
-node scripts\ai-config.js claude mcp
-node scripts\ai-config.js codex skills   # 同时恢复五个用户级角色和 Spec Kit 使用约定
-node scripts\ai-config.js codex mcp
-node scripts\ai-config.js kiro skills
-node scripts\ai-config.js kiro mcp
-
-# 为当前 ai-repository 启用 Skill 自动同步 Hook
-node scripts\ai-config.js hooks install
-
-# 初始化跨会话长期记忆库骨架（幂等，不覆盖已有内容）
-node scripts\ai-config.js memory init
+git clone https://github.com/simonAmoury/ai-repository.git D:\hub\ai-repository
+Set-Location D:\hub\ai-repository
+uv tool install --python 3.12 'specify-cli==1.4.9'
+uv tool update-shell
 ```
 
-`hooks install` 会把 `core.hooksPath=.githooks` 写入当前仓库的本地 `.git/config`。该配置不会提交到远端，所以每台新机器、每份新克隆都需要执行一次；同一份仓库无需重复执行。
+重开 PowerShell，确认 `specify` 已进入 PATH。已有 CLI 和仓库时直接执行下面的接入命令。把示例项目目录替换为目标项目的实际绝对路径。
 
-使用 Spec Kit 的新机器还需恢复官方 CLI 和九个用户级技能，见下文「恢复 Spec Kit 用户级技能」。
-
-## 手动接入
-
-Claude/Codex 项目接入均为手动执行，不注册 Agent 会话 Hook，也不会自动拉取仓库。用户级 Skill 的 Git 变更自动同步见后文。
-
-```bash
-# Claude：用户级安装 Skills 和 settings
-node scripts/ai-config.js claude skills
-
-# Claude：接入项目
-node scripts/ai-config.js claude install /path/to/project
-
-# Codex：安装用户级 Skills、五个角色和 Spec Kit 约定
+```powershell
+Set-Location D:\hub\ai-repository
 node scripts/ai-config.js codex skills
-
-# Codex：接入项目
-node scripts/ai-config.js codex install /path/to/project
-
-# Kiro：用户级安装 Skills
-node scripts/ai-config.js kiro skills
-
-# Kiro：接入项目
-node scripts/ai-config.js kiro install /path/to/project
+node scripts/ai-config.js hooks install
+node scripts/ai-config.js memory init
+node scripts/ai-config.js codex install D:\hub\awswaf
+node scripts/ai-config.js doctor codex D:\hub\awswaf
 ```
 
-不传项目目录时可显式使用当前目录：
+使用 Claude 或 Kiro 时，将 `codex` 换成 `claude` 或 `kiro`，可跳过 Spec Kit。项目接入省略目录时使用调用方当前目录。接入不会自动拉取仓库。更新用户级配置后，新开对应客户端会话。数据库与其他 MCP 单独配置。
 
-```bash
-node /path/to/ai-repository/scripts/ai-config.js codex install .
-```
+## 命令与写入范围
 
-### Windows 使用示例
-
-假设配置仓库位于 `D:\hub\ai-repository`，需要接入的项目位于 `D:\hub\awswaf`，可在 PowerShell 中执行：
-
-```powershell
-# 用户级安装 Claude Skills：写入当前用户的 ~/.claude/skills，通常每台机器只需执行一次
-node D:\hub\ai-repository\scripts\ai-config.js claude skills
-
-# 用户级安装 Codex Skills：写入当前用户的 ~/.agents/skills，通常每台机器只需执行一次
-node D:\hub\ai-repository\scripts\ai-config.js codex skills
-
-# 将 Claude 项目配置接入 D:\hub\awswaf
-node D:\hub\ai-repository\scripts\ai-config.js claude install D:\hub\awswaf
-
-# 将 Codex 项目配置接入 D:\hub\awswaf
-node D:\hub\ai-repository\scripts\ai-config.js codex install D:\hub\awswaf
-
-# 用户级安装 Kiro Skills：写入当前用户的 ~/.kiro/skills，通常每台机器只需执行一次
-node D:\hub\ai-repository\scripts\ai-config.js kiro skills
-
-# 将 Kiro 项目配置接入 D:\hub\awswaf
-node D:\hub\ai-repository\scripts\ai-config.js kiro install D:\hub\awswaf
-```
-
-如果只使用 Codex，只需执行 `codex skills` 和 `codex install` 两条命令。`skills` 是用户级安装，不会写入 `D:\hub\awswaf`；`install` 才会在目标项目中生成或更新 Agent 配置。
-
-## Skill 更新自动同步
-
-首次完成用户级 Skill 安装后，在 `ai-repository` 根目录执行一次：
-
-```powershell
-node scripts\ai-config.js hooks install
-```
-
-该命令为当前仓库设置 `core.hooksPath=.githooks`。注册后，以下 Git 操作如果修改了 `company/skills/` 或 `personal/skills/`，会自动刷新用户级 Skills：
-
-- `git pull` / `git merge`；
-- 切换分支；
-- 本地提交 Skill 变更。
-
-同步规则：
-
-- 已安装 `~/.claude/skills` 时同步 Claude；
-- 已安装 `~/.agents/skills` 时同步 Codex；
-- 已安装 `~/.kiro/skills` 时同步 Kiro；
-- 未使用过的 Agent 不会被自动安装；
-- 软链接 Skill 会重建链接；复制回退的 Skill 通过受管清单安全更新；
-- 仅普通代码或文档变化时不会触发 Skill 同步；
-- 自动同步失败只输出警告，不会阻断 Git 操作。
-
-如果仓库已经配置了其他 `core.hooksPath`，安装命令会停止并提示冲突，不会覆盖已有 Hook。
-
-## Claude 策略
-
-### Skills
-
-Claude Skills 安装到用户级 `~/.claude/skills/`：
-
-- 优先创建指向本仓库 Skill 目录的链接；
-- 链接失败时回退为复制；
-- 已存在且不是链接的同名目录会保留，不覆盖。
-
-Skills 不使用 `@import`，也不安装到项目 `.claude/skills/`。
-
-### 项目生成物
-
-| 文件 | 作用 |
+| 命令 | 效果 |
 |---|---|
-| `CLAUDE.md` | 项目规则入口；托管区通过 `@import` 动态引用本仓库 steering |
-| `.claude/hooks-rules.md` | `.rule.json` 转换后的文本规则 |
-| `sql-guard.json` | SQL 白名单模板，已存在时不覆盖 |
+| `<agent> skills` | 安装或刷新用户级共享技能，Codex 同步角色与 Spec Kit，Claude 合并用户设置 |
+| `<agent> install [项目目录]` | 更新项目入口的托管区，补齐 SQL 白名单模板并检查现有配置 |
+| `mcp init` | 用脱敏模板初始化尚不存在的本机配置文件 |
+| `<agent> mcp` | 读取真实配置，显式同步到指定客户端的用户级 MCP |
+| `hooks install` | 为这份克隆登记本地 Git Hook |
+| `memory init`、`memory status` | 补齐记忆库骨架或只读查看统计 |
+| `doctor [<agent>] [项目目录]` | 只读检查用户级配置及可选项目，不启动 MCP 或查询数据库 |
+| `--help` | 查看完整命令列表 |
 
-## Codex 策略
+`<agent>` 可取 `codex`、`claude` 或 `kiro`。`doctor` 默认检查已登记的客户端，未发现登记时检查 Codex。也可执行 `node scripts/ai-config.js codex doctor <项目目录>`。缺失安装、格式损坏、项目规则过期等错误返回非零退出码。可选组件缺失、手写冲突和未配置白名单会单独列为提示。结果只反映本地文件与可执行文件位置，无法证明账号授权或远端服务可用。
 
-### Skills
+| 客户端 | 用户技能 | 项目规则 | 用户级 MCP |
+|---|---|---|---|
+| Codex | `~/.agents/skills/` | `AGENTS.md` | `~/.codex/config.toml` |
+| Claude | `~/.claude/skills/` | `CLAUDE.md`、`.claude/hooks-rules.md` | `~/.claude.json` |
+| Kiro | `~/.kiro/skills/` | `.kiro/steering/ai-repository.md` | `~/.kiro/settings/mcp.json` |
 
-Codex Skills 安装到用户级 `~/.agents/skills/`，链接及覆盖策略与 Claude 一致。
+设置 `CODEX_HOME` 后，Codex 角色、用户约定和 MCP 改用该目录，共享技能仍在 `~/.agents/skills/`。测试可使用 `AI_CONFIG_HOME` 统一隔离用户文件，此时脚本忽略外部 `CODEX_HOME`。两个变量都不会重定向显式指定的项目目录或仓库内的真实配置。
 
-### 五个工作角色的提示词
+## Codex 角色与 Spec Kit
 
-每个角色文件的 `developer_instructions` 都是一份可独立复制的中文提示词。在 Codex 中可直接按角色名分派任务。下表给出工作示例及编写时参考的公开原文。
+[角色源文件](personal/codex/agents/) 中的 `developer_instructions` 可独立复制，也可在会话中按名称选择。日常任务直接使用对应角色即可。涉及多个阶段时，产品给出验收样例，开发对齐契约，QA 提供验证证据，reviewer 复核变更，运维核对发布和恢复条件。按需选择环节。
 
 | 角色与完整提示词 | 可直接使用的任务示例 | 参考来源 |
 |---|---|---|
@@ -185,133 +60,61 @@ Codex Skills 安装到用户级 `~/.agents/skills/`，链接及覆盖策略与 C
 | [测试 qa](personal/codex/agents/qa.toml) | 用 qa 验收订单状态变更。给出预期和实际结果，并标明哪些来自浏览器、模拟接口或真实联调。 | [Awesome Copilot · QA](https://github.com/github/awesome-copilot/blob/main/agents/qa-subagent.agent.md)、[Playwright · Best Practices](https://playwright.dev/docs/best-practices) |
 | [产品 product](personal/codex/agents/product.toml) | 用 product 梳理订单撤销需求。给出允许撤销的状态、两个验收样例，以及需要业务确认的冲突口径。 | [Awesome Copilot · PRD](https://github.com/github/awesome-copilot/blob/main/agents/prd.agent.md)、[GitHub Spec Kit · 需求模板](https://github.com/github/spec-kit/blob/main/templates/spec-template.md) |
 | [运维 ops](personal/codex/agents/ops.toml) | 用 ops 为包含 Apollo 配置和 DDL 的版本编写上线 SOP。写清依赖顺序、自检、停止发布的条件及数据恢复范围。 | [Awesome Copilot · DevOps](https://awesome-copilot.github.com/instruction/devops-core-principles/)、[Google SRE · 灰度发布](https://sre.google/workbook/canarying-releases/)、[Google SRE · 故障处置](https://sre.google/workbook/incident-response/) |
+| [独立审查 reviewer](personal/codex/agents/reviewer.toml) | 用 reviewer 检查本次换机配置的旧版兼容性，按影响排序并提供可复现证据。 | 本仓库的配置升级与回归实践 |
 
-这些提示词按当前项目调整。CPS、CRM 和 KOC 前端均使用 Vue 3 和 Element Plus，但版本与脚本各异，前端角色以目标项目的清单为准。后端角色沿用实际 Mapper、事务边界和构建方式。QA 保留 gmee-scm 主测试库与 Qianyi 测试库的只读核对约定。产品按项目要求回查业务口径，运维沿用已有的上线 SOP 模板。
+前端按目标项目的框架版本和锁文件工作，后端按实际 Mapper、构建工具与事务边界验证。QA 保留 gmee-scm 主测试库与 Qianyi 测试库的只读核对约定。
 
-### 换机恢复工作角色与 Spec Kit 约定
+- `codex skills` 将六个角色同步到 `~/.codex/agents/`，把 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。先检查全部角色的 TOML、名称和必填字段。首次接管内容一致的旧文件，已有同名自定义内容会保留并提示。`.ai-repository-roles.json` 记录上次安装的角色摘要。下架只处理完全匹配的托管文件。
+- 九个 `speckit-*` 技能缺失时，脚本在临时目录调用本机 `specify init project --integration codex --script ps --non-interactive --ignore-agent-tools`，检查生成结果后补齐缺失目录。保留同名目录和用户修改。缺少 CLI 时照常安装其他内容，安装 CLI 后重跑 `codex skills` 并用 `doctor codex` 检查。
+- 仅在目标项目首次执行具体 Spec Kit 功能工作流且缺少 `.specify` 时，按用户约定在该项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用现有配置，普通咨询无需初始化。需要 CLI 分派工作流时使用项目级 Codex 集成。
 
-在仓库根目录执行 `node scripts/ai-config.js codex skills`，然后新开 Codex 会话。脚本将 `personal/codex/agents/*.toml` 安装到 `~/.codex/agents/`，并将 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。设置了 `CODEX_HOME` 时使用该目录。修改提示词后重跑同一命令即可同步。
+## 用户技能与 Git Hook
 
-首次安装会接管正文与源文件一致的旧角色和旧 Spec Kit 章节。已有同名自定义内容时，脚本保留原文并提示路径。后续同步更新各自的托管区。需要数据库验证时，由当前会话提供对应的 MCP 连接。
+[个人配置](personal/README.md) 与 [公司配置](company/README.md) 共同提供共享技能。Claude 和 Codex 优先采用目录链接，权限或平台不支持时复制。Kiro 始终使用实体副本以便目录扫描。`skills` 不向项目内安装这些技能。
 
-### 恢复 Spec Kit 用户级技能
+- `.ai-repository-skills.json` 记录来源、目标模式、复制内容的 SHA-256 和仓库归属。同名自建目录、未托管链接、已改指的链接和手改副本均保留。旧版缺少摘要且内容有差异的副本先保留到技能目录同级的 `.ai-repository-backups/`，再升级。按命令输出的路径复核旧内容。
+- 安装先准备并校验新内容，再替换旧目标，最后写清单。遇到写入错误会尝试逆序回退。报告遗留锁时先确认没有运行中的同步进程，再核对具体锁文件。仓库迁移后重新运行对应的 `skills`。
+- `hooks install` 只修改本克隆的 `core.hooksPath=.githooks`，已有其他路径时保留并提示。每份克隆执行一次。提交、分支切换和合并后按变化范围同步，每个客户端必须已登记在当前仓库。自动同步失败会提示并继续 Git 操作。
 
-本配置使用 GitHub Spec Kit 1.4.9。Windows 新机准备好 `uv` 后，执行以下命令安装 CLI，再重开 PowerShell 使 `specify` 进入 PATH。[官方发行包](https://pypi.org/project/specify-cli/1.4.9/)
-
-```powershell
-uv tool install --python 3.12 'specify-cli==1.4.9'
-uv tool update-shell
-```
-
-在临时目录生成该版本的 Codex 技能，将完整技能目录复制到用户级位置。下面的命令保留已有的同名技能。
-
-```powershell
-$templateDir = Join-Path ([IO.Path]::GetTempPath()) ('speckit-codex-' + [guid]::NewGuid())
-specify init $templateDir --integration codex --script ps --non-interactive --ignore-agent-tools
-if ($LASTEXITCODE -ne 0) { throw 'Spec Kit 模板生成失败' }
-
-$skillsDir = Join-Path $env:USERPROFILE '.agents\skills'
-New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
-$skills = @(Get-ChildItem -LiteralPath (Join-Path $templateDir '.agents\skills') -Directory -Filter 'speckit-*')
-if ($skills.Count -ne 9) { throw '请核对 Spec Kit 版本和生成的技能目录' }
-foreach ($skill in $skills) {
-    $target = Join-Path $skillsDir $skill.Name
-    if (Test-Path -LiteralPath $target) { Write-Output "保留现有技能 $target"; continue }
-    Copy-Item -LiteralPath $skill.FullName -Destination $target -Recurse -ErrorAction Stop
-}
-```
-
-日常使用时从目标项目根目录运行 `$speckit-*`。首次在缺少 `.specify` 的项目执行功能工作流时，使用 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用原配置、模板和脚本。一般咨询直接答复。用户要求由 CLI 分派 Agent 工作流时，使用项目级 Codex 集成。
-
-### 项目生成物
-
-| 文件 | 作用 |
+| 变化路径 | 自动动作 |
 |---|---|
-| `AGENTS.md` | 写入完整公司/个人规则；只更新 ai-repository 托管区 |
-| `sql-guard.json` | SQL 白名单模板，已存在时不覆盖 |
+| `company/skills/`、`personal/skills/` | 仅同步已接入客户端的共享技能 |
+| `personal/codex/agents/` | 同步已接入 Codex 的角色 |
+| `personal/codex/spec-kit.md` | 同步用户级 Spec Kit 约定，不在 Hook 中运行初始化 |
+| `personal/claude/user-settings.json`、`company/claude/user-settings.json` | 仅合并已接入的 Claude 用户设置 |
+| MCP、项目规则、普通文档 | 不自动改写用户 MCP 或项目文件 |
 
-Codex 不支持本仓库使用的 Claude `@import` 接线方式，因此规则源变更后需要重新执行一次 `codex install`。Skill 使用目录链接时无需重装。
+Claude 用户设置合入 `~/.claude/settings.json`。公司层同名键优先，`env` 按键合并。当前源配置启用 `ENABLE_TOOL_SEARCH`，自定义服务地址需支持相应工具能力。本机令牌、API Key、模型及运行时 hooks 保留。格式错误时中止。
 
-## Kiro 策略
+## 项目规则与 SQL
 
-### Skills
-
-Kiro Skills 安装到用户级 `~/.kiro/skills/`，链接及覆盖策略与 Claude 一致。
-
-### 项目生成物
-
-| 文件 | 作用 |
-|---|---|
-| `.kiro/steering/ai-repository.md` | 写入完整公司/个人规则与 Hook 规则；只更新 ai-repository 托管区 |
-| `sql-guard.json` | SQL 白名单模板，已存在时不覆盖 |
-
-Kiro steering 的 `#[[file:...]]` 只能引用工作区内文件，无法指向本仓库，因此与 Codex 一样内联完整规则，规则源变更后需要重新执行一次 `kiro install`。Skill 使用目录链接时无需重装。
-
-`.kiro/steering/` 是多文件目录，项目自有规则放在同目录其他 `.md` 中即可，脚本只维护 `ai-repository.md` 的托管区。
+- `personal/rules/steering/`、`company/rules/steering/` 存放常用规范，`rules/hooks/*.rule.json` 转换为工具使用前后的文字规则。Codex 和 Kiro 将手写内容放在通用规范之前。详细 Java 规范及工具示例见 [engineering-conventions](personal/skills/engineering-conventions/SKILL.md)。更新源规则后重跑对应的 `install`。Kiro 自有规则还可放在同目录其他 Markdown 文件中。
+- Codex 项目文件超过默认 32 KiB 时会提示。检查上级规则占用以及 `project_doc_max_bytes`，优先把较长样例移到按需加载的参考文件。
+- Claude 用 `@` 导入规则。跨盘保留绝对路径，含空格的路径改为内联。更新内联内容、文件清单或 Hook 后重新接入。旧版 Hook 文件仅在内容完全匹配已知生成版本时接管，手写内容通过独立托管区保留。标记重复、缺失或顺序错误时中止。
+- `sql-guard.json` 仅在缺失时从模板创建。`allowedDatabases` 填实际授权的库名，`allowedOperations` 按最小需要填写操作，例如 `["SELECT"]`。禁用未填、空白或损坏的白名单对应的 SQL 操作。连接别名不能替代库名。
+- SQL Guard 和审计规则指导 Agent 行为。真实访问控制依赖数据库账号权限及 MCP 服务端。按约定把执行记录追加到 `logs/sql-audit.log`，脱敏凭据和个人信息。在 Git 项目中这两个本机文件加入 `.git/info/exclude`，不修改项目 `.gitignore`。已被跟踪的文件需另外核查。
 
 ## MCP 与凭据
 
-- 新机器首次使用时，先复制公司级模板：
+```powershell
+node scripts/ai-config.js mcp init
+# 核对本机的两个 settings.json，填写实际值，删除不使用的服务条目后再同步
+node scripts/ai-config.js codex mcp
+node scripts/ai-config.js doctor codex
+```
 
-  ```powershell
-  Copy-Item company\mcp\settings.template.json company\mcp\settings.json
-  ```
+1. 个人模板含 `fastctx`，初始化时替换主目录占位符，请核对平台与可执行路径。公司模板含 `codegraph`、`mysql`、`mysql_qianyi`。分别填写两个数据库连接的主机、端口、用户名、密码和库名，按本机环境核对启动命令。服务可单独删除，无需注册未使用的连接。
+2. 只有 Git 忽略的 `personal/mcp/settings.json` 和 `company/mcp/settings.json` 参与实际同步。模板仅用于初始化。没有真实文件、占位符未填、字段类型错误或配置损坏时中止写入。凭据只保存在本机。
+3. Claude 和 Kiro 按 Server 名称合并 JSON，保留本机其他键及另加的 Server。仓库已下架的名称需要手动核对。Codex 只维护 `# ai-repository:mcp:begin` 与 `# ai-repository:mcp:end` 之间的配置，托管区外同名手写配置优先。仅提供一层真实配置时保留其他托管连接。两层齐全时才按合并后的列表更新整个托管区。
+4. `install` 遇到旧项目级 `.mcp.json`、含历史托管区的 `.codex/config.toml` 或 `.kiro/settings/mcp.json` 只提示。项目级配置可能影响同名用户级连接，核实后再处理。MCP 更新后重启客户端。
 
-- 打开 `company/mcp/settings.json`，将 `<your-host>`、`<your-user>`、`<your-password>` 等占位符替换为本机真实配置，然后执行对应 Agent 的 `mcp` 命令。
-- `company/mcp/settings.json` 已被 Git 忽略，只保存在本机；远端只保留脱敏的 `settings.template.json`。
-- 每层优先读取被 Git 忽略的 `mcp/settings.json`，缺失时读取 `settings.template.json`。
-- 先加载个人 MCP，再以公司同名 Server 覆盖。
-- MCP 统一为用户级，所有项目共用；`install` 不再生成任何项目级 MCP 文件。
-- `sql-guard.json` 会加入目标项目的 `.git/info/exclude`，不会修改项目 `.gitignore`。
-- 不要把真实凭据提交到仓库。
+## 记忆与验证
 
-### 用户级 MCP
+[记忆库](memory/README.md) 由三个客户端共享。开发前用当前实现复核相关记忆。`memory/global/lessons.md` 放跨项目教训，`memory/projects/<项目名>/<需求>.md` 放需求逻辑、实现、踩坑和复核锚点。按 [managing-memory](personal/skills/managing-memory/SKILL.md) 约定去重和脱敏。全局记忆由用户决定是否提交。
 
 ```powershell
-node scripts\ai-config.js claude mcp   # 写入 ~/.claude.json 根级 mcpServers
-node scripts\ai-config.js codex mcp    # 写入 ~/.codex/config.toml 的 MCP 托管区
-node scripts\ai-config.js kiro mcp     # 写入 ~/.kiro/settings/mcp.json
+node scripts/ai-config.js memory status
+node --test tests
 ```
 
-- 更新 `mcp/settings.json` 后重跑对应命令，再重启 Agent 生效。
-- Claude/Kiro 的 JSON 按 Server 名称合并：只覆盖仓库声明的同名 Server，本机自加的 Server 和其他键（如 `~/.claude.json` 中的项目状态）原样保留。
-- Codex 只替换 `# ai-repository:mcp:begin/end` 托管区；托管区外已手写的同名 Server 优先保留并跳过。
-- 从仓库删除的 Server 不会自动从 Claude/Kiro 的用户级 JSON 移除，需要手动清理。
-- 文件格式损坏时中止并报错，不覆盖原文件。
-- 旧版本生成的项目级 MCP（`.mcp.json`、`.codex/config.toml` 托管区、`.kiro/settings/mcp.json`）不会自动删除；`install` 检测到时会提示。项目级同名 Server 会覆盖用户级，确认不再需要后请手动清理。
-
-### Claude 用户级 settings 托管
-
-`node scripts/ai-config.js claude skills` 除了安装 Skills，还会合并 `~/.claude/settings.json`，托管以下配置项：
-
-- **托管键（可进版本库）**：`env.ENABLE_TOOL_SEARCH`、`env.ANTHROPIC_BASE_URL`（去密钥化的 base URL）
-- **本机保留键（不覆盖）**：`env.ANTHROPIC_AUTH_TOKEN`、`hooks`、`model`、`env` 中其他自定义键
-
-合并规则：
-
-- 公司级配置覆盖个人级（`company/claude/user-settings.json` > `personal/claude/user-settings.json`）。
-- 现有 `~/.claude/settings.json` 中的托管键会被仓库值覆盖；本机保留键原样保留。
-- 文件不存在时新建；格式损坏时中止并报错，不覆盖原文件。
-- 当前仓库已托管 `ENABLE_TOOL_SEARCH: "true"`（在非第一方 `ANTHROPIC_BASE_URL` 环境下强制开启 tool search，需代理支持 `tool_reference`）。
-
-## 长期记忆
-
-跨会话、跨工具（Claude / Codex / Kiro 共用）的长期记忆存放在仓库根的 `memory/` 目录，与规则、Skill 一样是单一事实来源，但由 Agent 直接按绝对路径读写，不经适配器分发。
-
-```text
-memory/
-├── global/lessons.md              # 全局级：跨项目通用错误 / 反复纠错点（纳入版本库）
-└── projects/<项目名>/<需求>.md      # 业务需求级：核心逻辑/设计/该需求特有的坑（纳入版本库）
-```
-
-- 版本控制：`global/` 与 `projects/` 均提交并随 `git pull` 跨机器同步。项目记忆里不得写入密钥、凭据、大段代码原文。
-- 命令：`memory init` 幂等创建骨架，`memory status` 打印记忆库根目录与统计（供 Agent 定位）。
-- 行为约定：由个人规则 `memory-sync.md`（何时读写）与 `managing-memory` Skill（格式与流程）共同约束。开发前先查记忆并与最新代码交叉验证，任务完成即沉淀。
-
-## 测试
-
-```bash
-node --test tests/ai-config.test.js
-```
-
-测试覆盖 Claude 兼容生成物、三种用户级 Skill 目录、Codex 与 Kiro 生成物、幂等更新、手写规则保留和用户级 MCP 合并保护。
+指定 `tests` 目录可避免旧版 Node.js 递归发现 `.ai-repository-local/` 中第三方工具自带的测试。仓库测试使用临时项目、模拟 MCP 配置和模拟部署响应。部署测试需要 Bash、Git 和 tar，Windows 可使用 Git for Windows。测试不会用真实配置访问数据库或上传项目。入口分发位于 [cli-runner.js](src/core/cli-runner.js)，三端差异位于 [adapters](src/adapters/)，离线 TOML 依赖及校验方式见 [依赖说明](src/vendor/README.md)。

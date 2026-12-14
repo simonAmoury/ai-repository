@@ -63,9 +63,9 @@ Either file means the project is linked. Check for both.
 
 ### Linked (`.vercel/` exists) + has git remote → Git Push
 
-This is the ideal state. The project is linked and has git integration.
+Verify the remote is actually linked to the intended project and branch. A Git remote alone does not establish Vercel integration. For previews, use a non-production branch or the direct preview command. Only deploy to production when explicitly requested.
 
-1. **Ask the user before pushing.** Never push without explicit approval:
+1. **Confirm push authorization.** When authorization is missing, ask once before pushing.
    ```
    This project is connected to Vercel via git. I can commit and push to
    trigger a deployment. Want me to proceed?
@@ -92,7 +92,7 @@ This is the ideal state. The project is linked and has git integration.
    sleep 5
    vercel ls --format json
    ```
-   The JSON output has a `deployments` array. Find the latest entry — its `url` field is the preview URL.
+   Match the deployment to the intended project, branch and commit. Check its status before reporting readiness.
 
    If the CLI is not authenticated, tell the user to check the Vercel dashboard or the commit status checks on their git provider for the preview URL.
 
@@ -191,7 +191,9 @@ SKILL_DIR="<directory containing this SKILL.md>"
 ```
 
 If unsure which applies, check with `ls "$SKILL_DIR/resources"` before running
-anything — it should list `deploy.sh` and `deploy-codex.sh`.
+anything — it should list `deploy.sh`, `deploy-codex.sh` and `deploy-common.sh`.
+
+The bundled launchers require Bash, Node.js, Git, tar and curl. For a directory they honor `.gitignore` and `.vercelignore` and skip environment files, `.git`, `.vercel`, `node_modules` and symbolic links. Check the selected directory for private files before an authorized upload. A supplied `.tgz` goes through unchanged and needs its own content review. The script returns the service JSON only after an HTTPS preview responds with a final 2xx status. A rejected upload, 4xx, invalid response or timeout fails the command. Use the diagnostic preview URL for investigation and keep the claim link private.
 
 ---
 
@@ -220,7 +222,7 @@ bash "$SKILL_DIR/resources/deploy.sh" /path/to/project.tgz
 
 The script auto-detects the framework from `package.json`, packages the project (excluding `node_modules`, `.git`, `.env`), uploads it, and waits for the build to complete.
 
-**Tell the user:** "Your deployment is ready at [previewUrl]. Claim it at [claimUrl] to manage your deployment."
+Report readiness only on exit code 0. Return the preview URL and the claim URL if provided. For failures report the observed status and any diagnostic preview URL.
 
 ---
 
@@ -252,7 +254,7 @@ The script auto-detects the framework from `package.json`, packages the project 
 
 The script handles framework detection, packaging, and deployment. It waits for the build to complete and returns JSON with `previewUrl` and `claimUrl`.
 
-**Tell the user:** "Your deployment is ready at [previewUrl]. Claim it at [claimUrl] to manage your deployment."
+Report readiness only on exit code 0. Return the preview URL and the claim URL if provided. For failures report the observed status and any diagnostic preview URL.
 
 **Escalated network access:** Only escalate the actual deploy command if sandboxing blocks the network call (`sandbox_permissions=require_escalated`). Do **not** escalate the `command -v vercel` check.
 
@@ -298,7 +300,7 @@ Always show the user the deployment URL.
   To transfer this deployment to your Vercel account, visit the Claim URL.
   ```
 
-**Do not** curl or fetch the deployed URL to verify it works. Just return the link.
+The bundled script already polls the preview. For a CLI or Git deployment, check the deployment status using authorized tools. A submitted build alone is insufficient evidence of readiness.
 
 ---
 

@@ -2,21 +2,42 @@
 
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("node:crypto");
 const { AgentAdapter } = require("./agent-adapter");
 const { applyUserSettings } = require("../core/claude-user-settings");
-const { ensureDir, writeText } = require("../core/files");
+const { applyChanges } = require("../core/files");
 const { generateHookMarkdown } = require("../core/hook-markdown");
-const { updateManagedBlock } = require("../core/managed-block");
+const { findBlock, removeManagedBlock, updateManagedBlock } = require("../core/managed-block");
 const { installProjectSupportFiles } = require("../core/project-support");
 
 const START = "<!-- ai-repo-imports:start -->";
 const END = "<!-- ai-repo-imports:end -->";
 
+const HOOK_START = "<!-- ai-repository:hooks:begin -->";
+const HOOK_END = "<!-- ai-repository:hooks:end -->";
+// 旧版无标记的生成文件仅在内容完全匹配已发布版本时接管。
+const LEGACY_HOOK_HASH = "2d94dd5c1dc4914cad0bd1e93ab59cfe035a3089d47f1b7525928c3e59f5693d";
+
 function relativeImport(projectDir, repositoryRoot) {
-  let relative = path.relative(projectDir, repositoryRoot).split(path.sep).join("/");
-  if (!relative) relative = ".";
-  if (!relative.startsWith(".")) relative = `./${relative}`;
-  return relative;
+  const paths = /^[a-z]:[\\/]/i.test(projectDir) ? path.win32 : path;
+  const relative = paths.relative(projectDir, repositoryRoot).split(paths.sep).join("/");
+  if (!relative) return ".";
+  if (paths.isAbsolute(relative) || relative.startsWith(".")) return relative;
+  return "./" + relative;
+}
+
+function planHooks(file, body) {
+  const expected = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  let current = expected ?? "";
+  const block = findBlock(current, HOOK_START, HOOK_END);
+  const normalized = current.replace(/\r\n/g, "\n").trim();
+  if (!block && (normalized === body || createHash("sha256").update(normalized).digest("hex") === LEGACY_HOOK_HASH)) {
+    current = "";
+  }
+  if (!body && current === expected && !block) return null;
+  const content = body ? updateManagedBlock(current, HOOK_START, HOOK_END, body)
+    : removeManagedBlock(current, HOOK_START, HOOK_END);
+  return { file, expected, content: content.trim() ? content : null };
 }
 
 class ClaudeAdapter extends AgentAdapter {
@@ -33,9 +54,14 @@ class ClaudeAdapter extends AgentAdapter {
     return path.join(this.homeDir, ".claude.json");
   }
 
+  installSkillFiles() {
+    return this.installSkillsAt("Claude");
+  }
+
   installSkills() {
-    const result = this.installSkillsAt("Claude");
-    this.syncUserSettings();
+    const desired = this.repository.claudeUserSettings();
+    const result = this.installSkillFiles();
+    this.syncUserSettings(desired);
     return result;
   }
 
@@ -43,8 +69,7 @@ class ClaudeAdapter extends AgentAdapter {
     return this.syncUserMcpAt("Claude", "json");
   }
 
-  syncUserSettings() {
-    const desired = this.repository.claudeUserSettings();
+  syncUserSettings(desired = this.repository.claudeUserSettings()) {
     if (!Object.keys(desired).length) return null;
     const file = this.userSettingsFile();
     const result = applyUserSettings(file, desired);
@@ -54,32 +79,29 @@ class ClaudeAdapter extends AgentAdapter {
     return result;
   }
 
-  installProject(projectDir) {
+  planProject(projectDir) {
     const project = this.resolveProjectDir(projectDir);
 
     const claudeDir = path.join(project, ".claude");
-    ensureDir(claudeDir);
 
     // 保持原有 Claude 顺序，避免改变已在使用的 CLAUDE.md 行为。
     const hooks = this.repository.hooks(["company", "personal"]);
     const hookMarkdown = generateHookMarkdown(hooks, "scripts/ai-config.js");
     const hooksFile = path.join(claudeDir, "hooks-rules.md");
-    if (hookMarkdown) writeText(hooksFile, hookMarkdown);
-    else if (fs.existsSync(hooksFile)) fs.rmSync(hooksFile);
+    const hooksChange = planHooks(hooksFile, hookMarkdown);
 
     const importRoot = relativeImport(project, this.repository.root);
     const block = [
       "<!-- 由 ai-repository/scripts/ai-config.js 自动维护，请勿手动编辑 start~end 之间的内容 -->",
     ];
-    const company = this.repository.layers.company.steering;
-    const personal = this.repository.layers.personal.steering;
-    if (company.length) {
-      block.push("", "## 公司规范", "");
-      for (const entry of company) block.push(`@${importRoot}/company/rules/steering/${entry.name}`, "");
-    }
-    if (personal.length) {
-      block.push("## 个人规范", "");
-      for (const entry of personal) block.push(`@${importRoot}/personal/rules/steering/${entry.name}`, "");
+    for (const [layer, title] of [["company", "公司规范"], ["personal", "个人规范"]]) {
+      const entries = this.repository.steering([layer]);
+      if (!entries.length) continue;
+      block.push("", "## " + title, "");
+      for (const entry of entries) {
+        const ref = `${importRoot}/${layer}/rules/steering/${entry.name}`;
+        block.push(/\s/.test(ref) ? entry.content.trim() : "@" + ref, "");
+      }
     }
     if (hookMarkdown) block.push("## Hook 规则（由 .rule.json 自动转换）", "", "@.claude/hooks-rules.md", "");
 
@@ -89,7 +111,7 @@ class ClaudeAdapter extends AgentAdapter {
       "",
       "> 本入口由 `ai-repository/scripts/ai-config.js` 生成。",
       "> 分层优先级：**项目级（本节） > 公司规范 > 个人规范**。",
-      "> 更新仓库规范后无需重跑，重启 Claude 即通过 `@import` 读取最新内容。",
+      "> 重启 Claude 可刷新导入的规则。修改 Hook、内联规则或文件列表后重新接入。",
       "",
       "## 项目级规则（最高优先级）",
       "",
@@ -100,10 +122,16 @@ class ClaudeAdapter extends AgentAdapter {
       "---",
       "",
     ].join("\n");
-    const current = fs.existsSync(claudeFile) ? fs.readFileSync(claudeFile, "utf8") : initial;
-    writeText(claudeFile, updateManagedBlock(current, START, END, block.join("\n"), "append"));
+    const expected = fs.existsSync(claudeFile) ? fs.readFileSync(claudeFile, "utf8") : null;
+    const content = updateManagedBlock(expected ?? initial, START, END, block.join("\n"));
+    return { project, claudeFile, hooksFile, changes: [hooksChange, { file: claudeFile, content, expected }].filter(Boolean) };
+  }
 
-    const guardFile = installProjectSupportFiles(this.repository, project, []);
+  installProject(projectDir) {
+    const { project, claudeFile, hooksFile, changes } = this.planProject(projectDir);
+    applyChanges(changes);
+
+    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output);
     const legacyMcp = path.join(project, ".mcp.json");
     if (fs.existsSync(legacyMcp)) this.warnLegacyProjectMcp([legacyMcp]);
 
@@ -112,4 +140,4 @@ class ClaudeAdapter extends AgentAdapter {
   }
 }
 
-module.exports = { ClaudeAdapter };
+module.exports = { ClaudeAdapter, relativeImport, planHooks };
