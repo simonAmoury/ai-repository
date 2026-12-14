@@ -53,7 +53,7 @@ function dispatchMemory({ action, repositoryRoot, output }) {
 
 function dispatchAgent({ agentName, normalizedAgent, action, args, adapters }) {
   const adapter = adapters[normalizedAgent];
-  if (!Object.hasOwn(adapters, normalizedAgent)) throw new Error(`不支持的 Agent: ${agentName}（仅支持 claude、codex、kiro）`);
+  if (!Object.hasOwn(adapters, normalizedAgent)) throw new Error(`不支持的 Agent: ${agentName}（仅支持 claude、codex、kiro、all）`);
   if (action === "skills") adapter.installSkills();
   else if (action === "install") return adapter.installProject(args[0] || process.cwd());
   else if (action === "mcp") adapter.syncUserMcp();
@@ -64,7 +64,7 @@ function dispatchInvocation({ agentName, action, args, adapters, repositoryRoot,
   const normalizedAgent = agentName.toLowerCase();
   if (normalizedAgent === "doctor" || action === "doctor") {
     const agent = normalizedAgent === "doctor" ? (action === "help" ? null : action.toLowerCase()) : normalizedAgent;
-    if (args.length > 1) throw new Error("用法: doctor [codex|claude|kiro] [项目目录]");
+    if (args.length > 1) throw new Error("用法: doctor [codex|claude|kiro|all] [项目目录]");
     return doctor({ adapters, repositoryRoot, agent, project: args[0], output });
   }
   if (normalizedAgent === "mcp" && action === "init") {
@@ -77,6 +77,20 @@ function dispatchInvocation({ agentName, action, args, adapters, repositoryRoot,
   if (normalizedAgent === "memory") {
     dispatchMemory({ action, repositoryRoot, output });
     return;
+  }
+  if (normalizedAgent === "all") {
+    if (!["skills", "install", "mcp"].includes(action)) throw new Error(`不支持的操作: ${action}`);
+    let errors = 0;
+    for (const name of Object.keys(adapters)) {
+      try {
+        const result = dispatchAgent({ agentName: name, normalizedAgent: name, action, args, adapters });
+        if (result?.errors) errors += result.errors;
+      } catch (error) {
+        output.error(`[ERROR] ${name} ${action} 失败，${error.message}`);
+        errors++;
+      }
+    }
+    return { errors };
   }
   return dispatchAgent({ agentName, normalizedAgent, action, args, adapters });
 }

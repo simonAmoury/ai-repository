@@ -216,8 +216,11 @@ function installSkills(skills, destination, mode = "link", repositoryRoot, codex
     const expected = readTextIfPresent(file);
     const { changes, next, result } = planInstall(skills, destination, mode, repositoryRoot, staging, options.names);
     if (codexHome) next.codexHome = path.resolve(codexHome);
-    if (options.prepareExtra) changes.push(...options.prepareExtra(staging));
-    const files = [...(options.files ?? []), { file, expected, content: JSON.stringify(next, null, 2) + "\n" }];
+    const prepared = options.prepareExtra?.(staging);
+    const extra = Array.isArray(prepared) ? { changes: prepared } : prepared;
+    if (extra) changes.push(...extra.changes);
+    const files = [...(options.files ?? []), ...(extra?.files ?? [])];
+    files.push({ file, expected, content: JSON.stringify(next, null, 2) + "\n" });
     return { changes, files, result };
   });
 }

@@ -41,29 +41,22 @@ function planHooks(file, body) {
 }
 
 class ClaudeAdapter extends AgentAdapter {
-  userMemoryFile() {
-    return path.join(this.homeDir, ".claude/CLAUDE.md");
-  }
-
-  skillsDirectory() {
-    return path.join(this.homeDir, ".claude", "skills");
+  constructor(options) {
+    super(options, "claude");
+    this.mcpDir = options.configDir ? this.userDir : this.homeDir;
   }
 
   userSettingsFile() {
-    return path.join(this.homeDir, ".claude", "settings.json");
+    return path.join(this.userDir, "settings.json");
   }
 
-  // Claude 用户级 MCP 存放在 ~/.claude.json 根级 mcpServers（不是 ~/.claude/settings.json）。
+  // 设置 CLAUDE_CONFIG_DIR 时，Claude 也会把 .claude.json 移到指定目录内。
   userMcpFile() {
-    return path.join(this.homeDir, ".claude.json");
+    return path.join(this.mcpDir, ".claude.json");
   }
 
   installSkillFiles(options) {
     return this.installSkillsAt("Claude", "link", options);
-  }
-
-  installSkills() {
-    return this.syncChanges({ skills: true, settings: true, memory: true });
   }
 
   syncChanges(scope) {
@@ -110,6 +103,8 @@ class ClaudeAdapter extends AgentAdapter {
     const hooksChange = planHooks(hooksFile, hookMarkdown);
 
     const importRoot = relativeImport(project, this.repository.root);
+    // 外部 @ 导入需要交互确认，未确认的终端和无交互会话会漏掉整组规则。
+    const external = path.isAbsolute(importRoot) || importRoot === ".." || importRoot.startsWith("../");
     const block = [
       "<!-- 由 ai-repository/scripts/ai-config.js 自动维护，请勿手动编辑 start~end 之间的内容 -->",
     ];
@@ -118,8 +113,10 @@ class ClaudeAdapter extends AgentAdapter {
       if (!entries.length) continue;
       block.push("", "## " + title, "");
       for (const entry of entries) {
-        const ref = `${importRoot}/${layer}/rules/steering/${entry.name}`;
-        block.push(/\s/.test(ref) ? entry.content.trim() : "@" + ref, "");
+        const source = `${layer}/rules/steering/${entry.name}`;
+        const ref = `${importRoot}/${source}`;
+        if (external || /\s/.test(ref)) block.push(`<!-- 来源 ${source} -->`, entry.content.trim(), "");
+        else block.push("@" + ref, "");
       }
     }
     if (hookMarkdown) block.push("## Hook 规则（由 .rule.json 自动转换）", "", "@.claude/hooks-rules.md", "");
@@ -130,7 +127,7 @@ class ClaudeAdapter extends AgentAdapter {
       "",
       "> 本入口由 `ai-repository/scripts/ai-config.js` 生成。",
       "> 分层优先级：**项目级（本节） > 公司规范 > 个人规范**。",
-      "> 重启 Claude 可刷新导入的规则。修改 Hook、内联规则或文件列表后重新接入。",
+      "> 修改 Hook、内联规则或文件列表后重新接入，并在新会话中加载。",
       "",
       "## 项目级规则（最高优先级）",
       "",

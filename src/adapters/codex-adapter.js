@@ -7,15 +7,12 @@ const { checkProjectDocuments } = require("../core/codex-documents");
 const { projectRulesContent, renderInlineRules } = require("../core/inline-rules");
 const { installProjectSupportFiles } = require("../core/project-support");
 const { TOML_START } = require("../core/user-mcp");
-const { withLock } = require("../core/files");
-const { planSpecKit } = require("../core/spec-kit");
-const { installCodexUserConfig, planCodexUserConfig, ROLES_MANIFEST } = require("../core/codex-user-config");
+const { installCodexUserConfig } = require("../core/codex-user-config");
 
 class CodexAdapter extends AgentAdapter {
   constructor(options) {
-    super(options);
-    this.runSpecify = options.runSpecify;
-    this.codexHome = options.codexHome || path.join(this.homeDir, ".codex");
+    super({ ...options, configDir: options.codexHome }, "codex");
+    this.codexHome = this.userDir;
   }
 
   skillsDirectory() {
@@ -32,34 +29,6 @@ class CodexAdapter extends AgentAdapter {
 
   syncUserConfig(scope) {
     return installCodexUserConfig(this.repository.root, this.codexHome, this.output, scope);
-  }
-
-  installSkills() {
-    return this.syncChanges({ skills: true, roles: true, specKit: true, restore: true });
-  }
-
-  syncChanges(scope) {
-    if (!scope.skills) return this.syncUserConfig(scope);
-    if (!scope.roles && !scope.specKit && !scope.memory) return super.syncChanges(scope);
-    return withLock(path.join(this.codexHome, ROLES_MANIFEST), () => {
-      const files = planCodexUserConfig(this.repository.root, this.codexHome, this.output, scope);
-      const options = { names: scope.skillNames, files };
-      let official = [];
-      if (scope.restore && fs.existsSync(path.join(this.repository.root, "personal/codex/spec-kit.md"))) {
-        options.prepareExtra = (staging) => {
-          official = planSpecKit(this.skillsDirectory(), staging, this.output, this.runSpecify);
-          return official;
-        };
-      }
-      const result = this.installSkillFiles(options);
-      for (const { file, expected, content } of files) {
-        if (expected !== content) this.output.log(`Codex 用户配置已同步: ${file}`);
-      }
-      if (official.length) {
-        this.output.log(`已补齐 Spec Kit Skills: ${official.map(({ target }) => path.basename(target)).join(", ")}`);
-      }
-      return result;
-    });
   }
 
   syncUserMcp() {

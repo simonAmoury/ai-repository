@@ -14,7 +14,7 @@ function planUserMemory(root, file, output, previous) {
     output.warn?.("保留链接或目录，请手动核对长期记忆规则: " + file);
     return previous;
   }
-  // Codex 与 Spec Kit 共用 AGENTS.md，合并后只提交一次写入。
+  // Codex 和 Claude 的记忆规则与 Spec Kit 共用用户指令文件，合并后只提交一次写入。
   const expected = previous ? previous.expected : readTextIfPresent(file);
   const content = updateManagedBlock(previous?.content ?? expected ?? "",
     "<!-- ai-repository:memory-sync:begin -->", "<!-- ai-repository:memory-sync:end -->", body);

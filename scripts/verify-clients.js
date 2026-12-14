@@ -1,0 +1,95 @@
+"use strict";
+
+// 真实 Specify CLI，三端文件验收。客户端是否能在会话中加载，需另用对应客户端复核。
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { clientFixture, read, write } = require("../tests/helpers");
+const { parseToml } = require("../src/core/mcp-toml");
+const { RepositoryConfig } = require("../src/core/repository-config");
+const { treeHash } = require("../src/core/skill-installer");
+const { SPEC_KIT } = require("../src/core/spec-kit");
+
+test("换机实测三端的角色、技能、Spec Kit、记忆、项目规则、合成 MCP 和重复安装", (t) => {
+  const { repo, home, project, env, run } = clientFixture(t);
+  const at = (file) => path.join(home, file);
+  const repository = new RepositoryConfig(repo);
+  const skills = repository.skills();
+  const roles = ["backend", "frontend", "ops", "product", "qa", "reviewer"];
+  const fixtureMcp = { mcpServers: { fixture: { command: process.execPath, args: ["--version"] } } };
+  write(path.join(repo, "personal/mcp/settings.json"), JSON.stringify(fixtureMcp));
+  write(path.join(project, "sql-guard.json"), '{"allowedDatabases":["fixture"],"allowedOperations":["SELECT"]}');
+  run(0, "memory", "init");
+  const install = () => {
+    run(0, "all", "skills");
+    run(0, "all", "install", project);
+    run(0, "all", "mcp");
+    const result = run(0, "doctor", "all", project);
+    assert.match(result.stdout, /0 个错误，0 个提示/, result.stderr);
+  };
+  install();
+  for (const name of roles) {
+    const source = parseToml(read(path.join(repo, "personal/agents", name + ".toml")));
+    assert.deepEqual(parseToml(read(at(`.codex/agents/${name}.toml`))), source);
+    const claude = read(at(`.claude/agents/${name}.md`));
+    const expected = `---\nname: ${name}\ndescription: ${JSON.stringify(source.description)}\n---\n\n`;
+    assert.equal(claude.trimEnd(), (expected + source.developer_instructions).trimEnd());
+    const kiro = JSON.parse(read(at(`.kiro/agents/${name}.json`)));
+    assert.equal(kiro.name, name);
+    assert.equal(kiro.prompt, source.developer_instructions);
+    assert.equal(kiro.description, source.description);
+  }
+  for (const [client, dir, rules, invocation] of [
+    ["codex", ".agents/skills", ".codex/AGENTS.md", "$speckit-*"],
+    ["claude", ".claude/skills", ".claude/CLAUDE.md", "/speckit-*"],
+    ["kiro", ".kiro/skills", ".kiro/steering/spec-kit.md", "/speckit.*"],
+  ]) {
+    const instructions = read(at(rules));
+    assert.ok(instructions.includes(invocation) && instructions.includes(`ai-config.js ${client} skills`));
+    assert.doesNotMatch(instructions, /{{\w+}}/);
+    for (const { name, dir: source } of skills) assert.equal(treeHash(at(path.join(dir, name))), treeHash(source));
+    const resolver = at(path.join(dir, "managing-memory/resources/resolve-memory-root.js"));
+    const root = execFileSync(process.execPath, [resolver], { env, cwd: project, encoding: "utf8" }).trim();
+    assert.equal(path.relative(root, path.join(repo, "memory")), "");
+    for (const name of SPEC_KIT) {
+      const skill = read(at(path.join(dir, name, "SKILL.md")));
+      assert.ok(skill.includes(name));
+      if (client !== "kiro") continue;
+      const prompt = read(at(".kiro/prompts/" + name.replace("-", ".") + ".md"));
+      const body = prompt.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+      assert.ok(body.trim() && skill.endsWith(body), name);
+    }
+  }
+  for (const file of ["AGENTS.md", "CLAUDE.md", ".kiro/steering/ai-repository.md"]) {
+    let text = read(path.join(project, file));
+    if (file === "CLAUDE.md") {
+      assert.match(text, /@\.claude\/hooks-rules\.md/);
+      text += read(path.join(project, ".claude/hooks-rules.md"));
+    }
+    for (const marker of ["变更影响边界", "代码作者名规则", "MySQL SQL Guard", "MySQL SQL Audit Log"]) {
+      assert.ok(text.includes(marker), `${file} 缺少 ${marker}`);
+    }
+  }
+  assert.ok(!fs.existsSync(path.join(project, ".specify")));
+  const state = () => [treeHash(home), treeHash(project)];
+  const first = state();
+  install();
+  assert.deepEqual(state(), first);
+
+  const prompt = at(".kiro/prompts/speckit.plan.md");
+  const original = read(prompt);
+  fs.unlinkSync(prompt);
+  assert.match(run(1, "doctor", "kiro").stderr, /speckit\.plan\.md/);
+  run(0, "kiro", "skills");
+  assert.equal(read(prompt), original);
+  write(prompt, "# custom prompt");
+  const skill = at(".kiro/skills/speckit-plan");
+  const hash = treeHash(skill);
+  fs.rmSync(skill, { recursive: true });
+  run(0, "kiro", "skills");
+  assert.equal(treeHash(skill), hash);
+  assert.equal(read(prompt), "# custom prompt");
+  run(0, "doctor", "all", project);
+});

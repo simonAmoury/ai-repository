@@ -46,4 +46,28 @@ function fixture(t) {
   return { ...space, repo, cli: (...args) => runCli(repo, space.home, args) };
 }
 
-module.exports = { fixture, read, repositoryRoot, runCli, workspace, write };
+// 集成测试只取公开源文件，不复制本机 MCP、长期记忆、Git 配置或用户目录。
+function clientFixture(t) {
+  const space = fixture(t);
+  const { root, home, repo } = space;
+  const env = {
+    HOME: home, USERPROFILE: home, AI_CONFIG_HOME: home, CODEX_HOME: path.join(home, ".codex"),
+    CLAUDE_CONFIG_DIR: path.join(home, ".claude"), GIT_CONFIG_GLOBAL: path.join(root, "global.gitconfig"),
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  for (const sub of ["personal/agents", "personal/spec-kit.md", "personal/claude/user-settings.json",
+    "personal/skills", "company/skills", "personal/rules", "company/rules"]) {
+    fs.cpSync(path.join(repositoryRoot, sub), path.join(repo, sub), { recursive: true });
+  }
+  write(path.join(repo, "company/mcp/settings.json"), '{"mcpServers":{}}');
+  const run = (expected, ...args) => {
+    const result = runCli(repo, home, args, env);
+    if (result.status !== expected) {
+      throw new Error(`${args.join(" ")} 退出码 ${result.status}，预期 ${expected}\n${result.stderr}`);
+    }
+    return result;
+  };
+  return { ...space, env: { ...process.env, ...env }, run };
+}
+
+module.exports = { clientFixture, fixture, read, repositoryRoot, runCli, workspace, write };

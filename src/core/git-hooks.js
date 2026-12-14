@@ -2,8 +2,8 @@
 
 const fs = require("fs");
 const path = require("path");
-const { git } = require("./git-command");
 const { MEMORY_RULE } = require("./user-memory");
+const { git } = require("./git-command");
 
 const GIT_HOOKS = new Set([
   "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
@@ -45,7 +45,8 @@ function installGitHooks(repositoryRoot) {
 
 const WATCHED = [
   MEMORY_RULE,
-  "company/skills", "personal/skills", "personal/codex/agents", "personal/codex/spec-kit.md",
+  "company/skills", "personal/skills", "personal/agents", "personal/spec-kit.md",
+  "personal/codex/agents", "personal/codex/spec-kit.md",
   "personal/claude/user-settings.json", "company/claude/user-settings.json",
 ];
 
@@ -65,10 +66,10 @@ function changedSkillFiles(repositoryRoot, before, after) {
 function unit(file) {
   const skill = /^(?:personal|company)\/skills\/([^/]+)\//.exec(file);
   if (skill) return "skill:" + skill[1];
-  const role = /^personal\/codex\/agents\/([^/]+)\.toml$/.exec(file);
+  const role = /^personal\/(?:codex\/)?agents\/([^/]+)\.toml$/.exec(file);
   if (role) return "role:" + role[1];
   if (file === MEMORY_RULE) return "memory";
-  if (file === "personal/codex/spec-kit.md") return "spec-kit";
+  if (file === "personal/spec-kit.md" || file === "personal/codex/spec-kit.md") return "spec-kit";
   if (file.endsWith("/claude/user-settings.json")) return "claude-settings";
 }
 
@@ -99,10 +100,9 @@ function syncChangedFiles(repositoryRoot, changed, adapters, output) {
   const errors = [];
   for (const [name, adapter] of Object.entries(adapters)) {
     const scope = {
-      memory,
       skills: skillNames.size > 0, skillNames,
-      roles: name === "codex" && roleNames.size > 0, roleNames,
-      specKit: name === "codex" && specKit,
+      roles: roleNames.size > 0, roleNames,
+      specKit, memory,
       settings: name === "claude" && settings,
     };
     if (!scope.memory && !scope.skills && !scope.roles && !scope.specKit && !scope.settings) continue;

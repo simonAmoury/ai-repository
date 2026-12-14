@@ -126,7 +126,7 @@ test("codex skills 在新机器安装原有角色、reviewer 和 Spec Kit 用户
   const roles = new Map();
   for (const name of names) {
     const filename = name + ".toml";
-    const source = fs.readFileSync(path.join(repositoryRoot, "personal", "codex", "agents", filename), "utf8");
+    const source = fs.readFileSync(path.join(repositoryRoot, "personal", "agents", filename), "utf8");
     const role = fs.readFileSync(path.join(agentsDir, filename), "utf8");
     assert.equal(role.replace(/\r\n/g, "\n").trim(),
       [`# ai-repository:${name}:begin`, source.replace(/\r\n/g, "\n").trim(), `# ai-repository:${name}:end`].join("\n"));
