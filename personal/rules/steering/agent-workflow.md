@@ -12,7 +12,11 @@
 
 ## 实际委派
 
-主 Agent 请按以下规则实际创建专业子 Agent（Codex 调用 spawn_agent 并指定 agent_type），等待结果再汇总。遵守上级限制和客户端能力。
+主 Agent 按以下规则实际创建专业子 Agent，等待结果再汇总。遵守上级限制和客户端能力，按本次会话实际提供的工具和角色名委派。
+
+- Codex 调用 `spawn_agent`，用 `agent_type` 指定角色。
+- Claude Code 调用 `Agent`，用 `subagent_type` 指定角色。
+- Kiro 按名称调用自定义子 Agent。CLI 使用 `subagent` 或其别名 `use_subagent`。
 
 - 用户明确禁用委派时单人执行。明确指定角色执行时即使简单也调用，“只用”限定名单，“不要用”排除，“再加”补充。讨论角色不算指定。默认轻量模式不启动子 Agent。
 - 标准和 Spec 模式自动选择最少的必要角色，无需另问。业务澄清、PRD 和业务验收样例交 product，纯产品阶段只派 product。已有明确条件直接交给执行角色，小改动不加载产品技能或生成 PRD。

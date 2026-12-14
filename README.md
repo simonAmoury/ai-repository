@@ -78,7 +78,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 | [Kiro](https://kiro.dev/docs/custom-agents/configuration-reference/) | `~/.kiro/agents/qa.json` | `~/.kiro/steering/spec-kit.md` | [技能](https://kiro.dev/docs/skills/) `speckit-plan`，或 [CLI v3 提示词](https://kiro.dev/docs/cli/chat/manage-prompts/) `/speckit.plan` |
 
 - 首次可接管内容完全一致的旧文件，存在同名自定义角色时保留并提示。`.ai-repository-roles.json` 记录上次安装的 SHA-256。Codex 核对托管区，Claude 与 Kiro 核对完整文件。下架时只删除内容与登记摘要一致、完全由仓库管理的文件。丢失清单后，用 `doctor all` 核对再重跑 `all skills`。旧版 `personal/codex/` 下的附加角色仍会同步，同名时优先使用共享源。新模板缺失时兼容旧版 Spec Kit 约定。
-- 缺少工作流时，安装脚本在临时目录调用本机 `specify init project --integration <集成名> --script ps --non-interactive --ignore-agent-tools`。三端分别使用 `codex`、`claude` 和 `kiro-cli`。Kiro 保留 `~/.kiro/prompts/speckit.*.md`，并从同一份正文生成按需加载的技能。已有同名目录和提示词保留原文。Kiro 角色声明用户与项目的规则、技能和 MCP 来源，工具执行仍受客户端权限控制。
+- 缺少工作流时，安装脚本在临时目录调用本机 `specify init project --integration <集成名> --script ps --non-interactive --ignore-agent-tools`。三端分别使用 `codex`、`claude` 和 `kiro-cli`。Kiro 保留 `~/.kiro/prompts/speckit.*.md`，并从同一份正文生成按需加载的技能。已有同名目录和提示词保留原文。脚本检查技能头部的起止分隔符、名称、描述和非空正文。已安装的文件未通过检查时保留并提示，生成的模板不完整时跳过整批安装。Kiro 角色声明用户与项目的规则、技能和 MCP 来源，工具执行仍受客户端权限控制。
 - 找不到 Specify CLI 或输出不完整时，安装其他配置并提示缺项，`doctor` 报错。装好 CLI 后重跑 `all skills`。项目接入不会初始化 `.specify`。仅在首次执行具体 Spec Kit 功能工作流且缺少该目录时，按用户约定在目标项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用原配置，普通咨询无需初始化。使用 CLI 分派工作流时选择项目对应的集成。
 
 ### 如何选择研发模式
@@ -141,6 +141,8 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 [协作规则](personal/rules/steering/agent-workflow.md) 写入用户级 `~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md` 或 `~/.kiro/steering/ai-repository-workflow.md` 的 `ai-repository:agent-workflow` 托管区。手动指定优先，其余任务由主 Agent 自动选择最少的专业角色。仅主 Agent 调度，名额不足时分批执行。客户端或会话限制委派时，主 Agent 说明缺口和实际验证范围。
 
+同一个角色名可以在三端使用。例如指定 `qa` 时，Codex 通过 `spawn_agent` 的 `agent_type` 选择角色，[Claude Code](https://code.claude.com/docs/en/sub-agents) 通过 `Agent` 的 `subagent_type` 选择角色，[Kiro](https://kiro.dev/docs/chat/subagents/) 按名字委派给自定义子 Agent。[Kiro CLI](https://kiro.dev/docs/cli/reference/built-in-tools/) 提供 `subagent` 和别名 `use_subagent`。
+
 | 你可以这样说 | 预期分工 |
 |---|---|
 | 解释订单状态枚举 | 主 Agent 直接回答 |
@@ -180,6 +182,8 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 | MCP、项目规则、普通文档 | 不自动改写用户 MCP 或项目文件 |
 
 Claude 用户设置合入 `~/.claude/settings.json`。公司层同名键优先，`env` 按键合并。当前源配置启用 `ENABLE_TOOL_SEARCH`，自定义服务地址需支持相应工具能力。本机令牌、API Key、模型及运行时 hooks 保留。格式错误时中止。
+
+删除记忆、协作或 Spec Kit 的源文件后，已接入的客户端会在同步时移除相应托管区。旧版 Spec Kit 来源仍在时继续使用旧版。保留其余规则、手写内容和已安装的技能及提示词。若源文件内容为空白，或托管标记不完整、重复、嵌套、交叉，则停止该端的本次更新。用 `doctor all` 定位并修正后重跑 `all skills`。
 
 ## 项目规则与 SQL
 
@@ -222,8 +226,11 @@ node --test tests
 |---|---|
 | `node --test scripts/verify-clients.js` | 三端全部角色和技能、真实 Specify 模板、记忆路径、项目规则、合成 MCP、重复安装与 Kiro 单项恢复 |
 | `node --test scripts/verify-codex.js` | 调用真实 `codex debug prompt-input`，检查会话读取结果、文档额度、同级覆盖与信任设置 |
-| `node --test scripts/verify-claude.js` | 用 Claude Code 启动事件和本机模拟 API 检查角色、技能、用户及项目规则。可设置 `CLAUDE_BIN` 指向可执行文件 |
+| `node --test scripts/verify-codex-agents.js` | 用 `codex exec` 分派六个指定角色，检查各自的完整指令、任务和完成结果 |
+| `node --test scripts/verify-claude.js` | 用 Claude Code 分派六个指定角色，检查各自的完整指令、任务和完成事件，并核对技能与用户、项目规则。可设置 `CLAUDE_BIN` 指向可执行文件 |
 | `node --test scripts/verify-kiro.js` | 用 Kiro CLI 3.10.2 的 `agent upgrade --dry-run` 检查六份 JSON 是否已是通用格式。可设置 `KIRO_BIN` 指向可执行文件 |
+
+Codex 和 Claude Code 的委派验收使用隔离用户目录，模拟 API 在本机返回固定工具调用。真实客户端负责创建子会话、加载角色和返回结果。测试不需要模型账号，也不评估模型自行选角的效果。Claude Code 通过 [claudeMdExcludes](https://code.claude.com/docs/en/memory) 排除临时项目上级目录的规则，避免本机配置混入结果。
 
 离线格式检查无法确认 Kiro 的字段语义或会话加载结果。在已登录的 Kiro CLI 上用 `kiro-cli agent list` 查看角色，再用 `kiro-cli agent validate --path "$HOME\.kiro\agents\qa.json"` 检查具体角色。未登录时 CLI 可能要求先登录。
 

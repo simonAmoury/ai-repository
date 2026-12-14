@@ -20,11 +20,35 @@ function promptName(skill) {
   return skill.replace("speckit-", "speckit.") + ".md";
 }
 
+// 只在闭合的头部读取字段，防止正文中的示例名称让截断模板通过自检。
+function templateParts(text) {
+  const start = /^---[ \t]*\r?\n/.exec(text);
+  if (!start) return null;
+  const rest = text.slice(start[0].length);
+  const end = /^---[ \t]*\r?\n/m.exec(rest);
+  if (!end) return null;
+  const header = rest.slice(0, end.index);
+  const body = rest.slice(end.index + end[0].length);
+  // 按顶层字段取原文，保留 Kiro 提示词中折叠或分行描述的缩进。
+  const fields = header.split(/\r?\n(?=\S)/);
+  const descriptions = fields.filter((field) => /^description:(?:\s|$)/.test(field));
+  if (descriptions.length !== 1 || !body.trim()) return null;
+  const descriptionField = descriptions[0].trimEnd();
+  const [first, ...lines] = descriptionField.slice("description:".length).split(/\r?\n/);
+  const value = first.trim();
+  if (/^#|^(?:null|~|(["'])\s*\1)(?:\s+#.*)?$/i.test(value)) return null;
+  if ((!value || /^[|>]/.test(value)) && !lines.join("").trim()) return null;
+  return { header, descriptionField, body };
+}
+
 function skillReady(dir, name) {
   const file = path.join(dir, name, "SKILL.md");
   if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
-  const text = fs.readFileSync(file, "utf8");
-  return /^---\r?\n/.test(text) && new RegExp(`^name:\\s*["']?${name}["']?\\s*$`, "m").test(text);
+  const parts = templateParts(fs.readFileSync(file, "utf8"));
+  if (!parts) return false;
+  const names = [...parts.header.matchAll(/^name:[ \t]+([^\r\n]*)/gm)];
+  const value = names[0]?.[1].trim();
+  return names.length === 1 && [name, `"${name}"`, `'${name}'`].includes(value);
 }
 
 function specKitStatus(dir, client = "codex") {
@@ -48,12 +72,11 @@ function buildKiroSkills(project, generated) {
     const file = path.join(project, ".kiro", "prompts", promptName(name));
     if (!statIfPresent(file)?.isFile()) return null;
     const content = fs.readFileSync(file, "utf8");
-    const parts = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]+)$/.exec(content);
-    const description = parts?.[1].match(/^description:[ \t]*(.+)$/m)?.[1].trim();
-    if (!description || !parts[2].trim()) return null;
+    const parts = templateParts(content);
+    if (!parts) return null;
     const folder = path.join(generated, name);
     fs.mkdirSync(folder, { recursive: true });
-    const skill = `---\nname: ${name}\ndescription: ${description}\n---\n${parts[2]}`;
+    const skill = `---\nname: ${name}\n${parts.descriptionField}\n---\n${parts.body}`;
     fs.writeFileSync(path.join(folder, "SKILL.md"), skill, { flag: "wx" });
     prompts.set(promptName(name), content);
   }

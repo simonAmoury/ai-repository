@@ -5,7 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const { clientFixture, read, write } = require("../tests/helpers");
 const { parseToml } = require("../src/core/mcp-toml");
 const { SPEC_KIT } = require("../src/core/spec-kit");
@@ -15,7 +15,6 @@ test("真实 Codex 发现用户角色、共享技能和完整项目规则，诊�
   const { repo, home, project, env, run } = clientFixture(t);
   const dir = path.join(project, "app");
   const codex = path.join(home, ".codex");
-  execFileSync("git", ["init", "-q", project], { env });
   write(path.join(dir, "AGENTS.md"), "# VERIFY_PROJECT_RULE\n");
   write(path.join(dir, "sql-guard.json"), '{"allowedDatabases":["fixture"],"allowedOperations":["SELECT"]}');
   const prompt = () => {
@@ -30,9 +29,11 @@ test("真实 Codex 发现用户角色、共享技能和完整项目规则，诊�
   run(0, "codex", "skills");
   run(0, "codex", "mcp");
   const verifyUserRules = (text) => {
-    assert.ok(text.includes("ai-repository:memory-sync:begin"));
-    assert.equal(text.split("ai-repository:agent-workflow:begin").length, 2);
-    assert.equal(text.split("ai-repository:agent-workflow:end").length, 2);
+    for (const name of ["spec-kit", "memory-sync", "agent-workflow"]) {
+      for (const marker of ["begin", "end"]) {
+        assert.equal(text.split(`ai-repository:${name}:${marker}`).length, 2, `${name} 的 ${marker} 标记应只出现一次`);
+      }
+    }
     assert.ok(text.includes("development-orchestration"));
   };
   verifyUserRules(prompt());

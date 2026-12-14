@@ -275,3 +275,66 @@ test("Kiro 官方模板缺项时不写入半套提示词或技能，角色与原
   assert.equal(read(path.join(prompts, "speckit.plan.md")), "custom");
   assert.ok(!fs.readdirSync(adapter.skillsDirectory()).some((entry) => entry.startsWith("speckit-")));
 });
+
+test("三端自检只识别有完整元数据和正文的 Spec Kit 技能，保留本机损坏文件并报告", (t) => {
+  const { SPEC_KIT } = require("../src/core/spec-kit");
+  const { repo, home, ok } = setup(t);
+  write(path.join(repo, "personal/spec-kit.md"), "## GitHub Spec Kit\n{{client}} skills");
+  const wrong = [
+    (name) => `---\nname: ${name}\n`,
+    (name) => `---\ndescription: demo\n---\nname: ${name}\n`,
+    (name) => `---\nname: ${name}\ndescription: demo\n---\n \n`,
+    (name) => `---\nname: ${name}\ndescription: ""\n---\ntext\n`,
+    (name) => `---\nname: "${name}'\ndescription: demo\n---\ntext\n`,
+    (name) => `---\n---\nname: ${name}\ndescription: demo\n---\ntext\n`,
+    (name) => `---\nname: ${name}\ndescription: good\ndescription: ""\n---\ntext\n`,
+  ];
+  for (const folder of [".agents", ".claude", ".kiro"]) {
+    for (const [index, name] of SPEC_KIT.entries()) {
+      const good = `---\r\nname: "${name}"\r\ndescription: demo\r\n---\r\ncontent`;
+      write(path.join(home, folder, "skills", name, "SKILL.md"), wrong[index]?.(name) ?? good);
+      if (folder === ".kiro") write(path.join(home, folder, "prompts", name.replace("-", ".") + ".md"), "custom");
+    }
+  }
+  const install = ok("all", "skills");
+  for (const name of SPEC_KIT.slice(0, wrong.length)) assert.ok(install.stderr.includes(name), name);
+  const before = treeHash(home);
+  // doctor 只检查可执行文件的位置，离线测试不依赖机器上安装的 Specify。
+  const fake = path.join(repo, process.platform === "win32" ? "specify.exe" : "specify");
+  write(fake, "");
+  fs.chmodSync(fake, 0o755);
+  const report = runCli(repo, home, ["doctor", "all"], { PATH: repo });
+  assert.equal(report.status, 0, report.stderr);
+  assert.doesNotMatch(report.stdout, /九个技能和 specify 命令均已找到/);
+  for (const client of ["codex", "claude", "kiro"]) {
+    assert.ok(report.stderr.includes(client + " 已有 Spec Kit 文件 " + SPEC_KIT.slice(0, wrong.length).join(", ")));
+  }
+  ok("all", "skills");
+  assert.equal(treeHash(home), before);
+});
+
+test("Kiro 转换保留折叠和分行描述，空的描述块不能生成半套技能", (t) => {
+  const { planClientSpecKit, SPEC_KIT } = require("../src/core/spec-kit");
+  const { home, repo } = fixture(t);
+  const dir = path.join(home, ".kiro/skills");
+  const plan = (empty) => planClientSpecKit(dir, path.join(repo, "stage"), {
+    client: "kiro", output: { warn() {} },
+    run(command, args, { cwd }) {
+      for (const [i, name] of SPEC_KIT.entries()) {
+        const style = i % 2 ? "|" : ">-";
+        const content = empty && !i ? "  " : "  先核对需求\r\n  再执行命令";
+        write(path.join(cwd, "project/.kiro/prompts", name.replace("-", ".") + ".md"),
+          `---\r\ndescription: ${style}\r\n${content}\r\nother: ignored\r\n---\r\nbody`);
+      }
+      return { status: 0 };
+    },
+  });
+  assert.deepEqual(plan(true), { changes: [], files: [] });
+  const { changes, files } = plan(false);
+  assert.equal(files.length, SPEC_KIT.length);
+  assert.equal(changes.length, SPEC_KIT.length);
+  for (const [i, { staged }] of changes.entries()) {
+    const skill = read(path.join(staged, "SKILL.md")).replace(/\r\n/g, "\n");
+    assert.equal(skill, `---\nname: ${SPEC_KIT[i]}\ndescription: ${i % 2 ? "|" : ">-"}\n  先核对需求\n  再执行命令\n---\nbody`);
+  }
+});

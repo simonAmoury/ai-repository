@@ -22,7 +22,10 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
     roles.map((n) => n + ".toml"));
   const coordinator = "development-orchestration";
   const workflow = read(path.join(repo, "personal/rules/steering/agent-workflow.md")).trim().replace(/\r\n/g, "\n");
-  assert.ok(workflow.includes(coordinator));
+  const memory = read(path.join(repo, "personal/rules/steering/memory-sync.md")).trim().replace(/\r\n/g, "\n");
+  for (const marker of [coordinator, "`spawn_agent`", "`agent_type`", "`Agent`", "`subagent_type`", "`subagent`", "`use_subagent`"]) {
+    assert.ok(workflow.includes(marker), "协作规则缺少 " + marker);
+  }
   const fixtureMcp = { mcpServers: { fixture: { command: process.execPath, args: ["--version"] } } };
   write(path.join(repo, "personal/mcp/settings.json"), JSON.stringify(fixtureMcp));
   write(path.join(project, "sql-guard.json"), '{"allowedDatabases":["fixture"],"allowedOperations":["SELECT"]}');
@@ -45,6 +48,11 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
     assert.equal(kiro.name, name);
     assert.equal(kiro.prompt, source.developer_instructions);
     assert.equal(kiro.description, source.description);
+    assert.ok(kiro.includeMcpJson && !kiro.allowedTools && !kiro.permissions);
+    for (const root of ["~/.kiro", ".kiro"]) {
+      assert.ok(kiro.resources.includes("file://" + root + "/steering/**/*.md"), name);
+      assert.ok(kiro.resources.includes("skill://" + root + "/skills/*/SKILL.md"), name);
+    }
   }
   for (const [client, dir, rules, invocation] of [
     ["codex", ".agents/skills", ".codex/AGENTS.md", "$speckit-*"],
@@ -54,8 +62,10 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
     const instructions = read(at(rules));
     assert.ok(instructions.includes(invocation) && instructions.includes(`ai-config.js ${client} skills`));
     assert.doesNotMatch(instructions, /{{\w+}}/);
-    const globalRules = client === "kiro" ? read(at(".kiro/steering/ai-repository-workflow.md")) : instructions;
-    assert.equal(globalRules.replace(/\r\n/g, "\n").split(workflow).length, 2, client + " 应只包含一份协作规则");
+    for (const [scope, source] of [["workflow", workflow], ["memory", memory]]) {
+      const globalRules = client === "kiro" ? read(at(`.kiro/steering/ai-repository-${scope}.md`)) : instructions;
+      assert.equal(globalRules.replace(/\r\n/g, "\n").split(source).length, 2, `${client} 应只包含一份 ${scope}`);
+    }
     const main = at(path.join(dir, coordinator));
     const entry = read(path.join(main, "SKILL.md"));
     assert.ok(entry.split(/\r?\n/).includes("name: " + coordinator));
@@ -66,6 +76,8 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
     const resolver = at(path.join(dir, "managing-memory/resources/resolve-memory-root.js"));
     const root = execFileSync(process.execPath, [resolver], { env, cwd: project, encoding: "utf8" }).trim();
     assert.equal(path.relative(root, path.join(repo, "memory")), "");
+    const name = execFileSync(process.execPath, [resolver, "--project", project], { env, cwd: project, encoding: "utf8" });
+    assert.equal(name.trim(), path.basename(project));
     for (const name of SPEC_KIT) {
       const skill = read(at(path.join(dir, name, "SKILL.md")));
       assert.ok(skill.includes(name));
@@ -77,7 +89,7 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
   }
   for (const file of ["AGENTS.md", "CLAUDE.md", ".kiro/steering/ai-repository.md"]) {
     let text = read(path.join(project, file));
-    assert.doesNotMatch(text, /agent-workflow\.md|development-orchestration/);
+    assert.doesNotMatch(text, /agent-workflow\.md|development-orchestration|memory-sync\.md|每次开发前加载用户级/);
     if (file === "CLAUDE.md") {
       assert.match(text, /@\.claude\/hooks-rules\.md/);
       text += read(path.join(project, ".claude/hooks-rules.md"));

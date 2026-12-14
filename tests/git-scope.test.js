@@ -73,6 +73,17 @@ test("真实提交独立同步协作规则和记忆，跳过同一指令文件�
   write(workflow, "FLOW_DRAFT");
   git("commit", "-m", "partial staging");
   check("FLOW_2", "MEMORY_2");
+
+  // 下架记忆时同文件的协作规则仍有未提交草稿，不能把草稿带入用户配置。
+  fs.unlinkSync(memory);
+  git("add", "--", memory);
+  git("commit", "-m", "remove memory");
+  for (const file of [".codex/AGENTS.md", ".claude/CLAUDE.md", ".kiro/steering/ai-repository-workflow.md"]) {
+    const data = read(path.join(root, "home", file));
+    assert.match(data, /FLOW_2/);
+    assert.doesNotMatch(data, /MEMORY_2|memory-sync|DRAFT/);
+  }
+  assert.ok(!fs.existsSync(path.join(root, "home/.kiro/steering/ai-repository-memory.md")));
 });
 
 test("真实提交只同步已提交的技能与角色，保留无关未暂存修改、删除和新增", (t) => {

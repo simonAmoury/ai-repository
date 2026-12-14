@@ -100,7 +100,7 @@ test("Spec Kit 在隔离目录一次补齐九个技能，保留本机目录，�
     assert.notEqual(cwd, project);
     assert.ok(args.includes("codex") && args.includes("--non-interactive"));
     for (const name of SPEC_KIT) {
-      write(path.join(cwd, "project/.agents/skills", name, "SKILL.md"), '---\nname: "' + name + '"\n---\nexample');
+      write(path.join(cwd, "project/.agents/skills", name, "SKILL.md"), '---\nname: "' + name + '"\ndescription: official\n---\nexample');
     }
     return { status: 0 };
   };
@@ -121,4 +121,20 @@ test("缺少 Specify 或模板不完整时明确告警，不留下半套技能",
   }
   assert.equal(messages.length, 3);
   assert.ok(messages.every((m) => m.includes("codex skills")));
+});
+
+test("Specify 输出中有截断技能时不安装该批中的其他技能", (t) => {
+  const { home } = workspace(t);
+  const warnings = [];
+  const result = restoreSpecKit(home, { log() {}, warn: (msg) => warnings.push(msg) }, (cmd, args, { cwd }) => {
+    for (const name of SPEC_KIT) {
+      const body = name === "speckit-plan" ? "" : "content";
+      write(path.join(cwd, "project/.agents/skills", name, "SKILL.md"),
+        `---\nname: ${name}\ndescription: official\n---\n${body}`);
+    }
+    return { status: 0 };
+  });
+  assert.deepEqual(result, []);
+  assert.deepEqual(fs.readdirSync(home), []);
+  assert.match(warnings.join(" "), /输出不完整/);
 });

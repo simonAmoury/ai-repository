@@ -23,6 +23,8 @@ function removeManagedBlock(content, start, end) {
   const after = content.slice(block.to);
   if (!before.trim()) return before + after.replace(/^(?:\r?\n){1,2}/, "");
   if (!after.trim()) return before.replace(/(\r?\n)\r?\n$/, "$1") + after.replace(/^\r?\n/, "");
+  // 连续托管区之间各有一个分隔空行，移除中间区块时只保留一份。
+  if (/\r?\n\r?\n$/.test(before) && /^\r?\n\r?\n/.test(after)) return before + after.replace(/^\r?\n\r?\n/, "");
   return before + after.replace(/^\r?\n/, "");
 }
 

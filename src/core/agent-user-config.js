@@ -5,19 +5,14 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { isRecord, readJsonObject, readTextIfPresent, statIfPresent } = require("./files");
 const { findBlock, updateManagedBlock } = require("./managed-block");
-const { USER_RULES, USER_SCOPES, planUserRule } = require("./user-rules");
-const { CLIENTS, sharedSources, specKitInstructions } = require("./client-profiles");
+const { USER_SCOPES, planUserRules } = require("./user-rules");
+const { CLIENTS, sharedSources } = require("./client-profiles");
 const { parseToml } = require("./mcp-toml");
 
 const ROLES_MANIFEST = ".ai-repository-roles.json";
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 const canonical = (text) => text.replace(/\r\n/g, "\n").trim();
 const validRole = (name) => /^[a-zA-Z0-9_-]+$/.test(name);
-
-function specKitSections(content) {
-  return content.split(/(?=^#{1,2}[ \t]+)/m)
-    .filter((section) => /^## GitHub Spec Kit[ \t]*(?:\r?\n|$)/.test(section));
-}
 
 function validateRole(content, name, file) {
   const role = parseToml(content, file);
@@ -28,13 +23,9 @@ function validateRole(content, name, file) {
   return role;
 }
 
-function planMarkedFile({ source, body }, file, output, name, prior, unverified) {
-  const spec = !name;
-  const start = spec ? "<!-- ai-repository:spec-kit:begin -->" : `# ai-repository:${name}:begin`;
-  const end = spec ? "<!-- ai-repository:spec-kit:end -->" : `# ai-repository:${name}:end`;
-  body = canonical(body);
-  if (spec && specKitSections(body).length !== 1) throw new Error(`Spec Kit 约定缺少唯一章节: ${source}`);
-
+function planCodexRole(body, file, output, name, prior, unverified) {
+  const start = `# ai-repository:${name}:begin`;
+  const end = `# ai-repository:${name}:end`;
   const stat = statIfPresent(file);
   if (stat && !stat.isFile()) {
     output.warn?.(`保留现有链接或目录，请核对配置: ${file}`);
@@ -43,23 +34,23 @@ function planMarkedFile({ source, body }, file, output, name, prior, unverified)
   const expected = stat ? fs.readFileSync(file, "utf8") : null;
   const current = expected ?? "";
   const block = findBlock(current, start, end);
-  const legacy = block ? [] : spec ? specKitSections(current) : current.trim() ? [current] : [];
+  const legacy = !block && current.trim();
   const updated = updateManagedBlock(current, start, end, body);
-  if (!spec && block && !prior && updated !== current) {
+  if (block && !prior && updated !== current) {
     unverified(`角色清单缺少该托管区的摘要，保留与仓库不同的文件，请手动核对: ${file}`);
     return null;
   }
   let content = updated;
-  if (legacy.length === 1 && canonical(legacy[0]) === body) {
+  if (legacy && canonical(current) === body) {
     const eol = current.includes("\r\n") ? "\r\n" : "\n";
     const replacement = [start, body.replace(/\n/g, eol), end].join(eol);
-    content = current.replace(legacy[0].trimEnd(), () => replacement);
-  } else if (legacy.length || (block && prior && updated !== current
+    content = current.replace(current.trimEnd(), () => replacement);
+  } else if (legacy || (block && prior && updated !== current
       && hash(current.slice(block.from, block.to)) !== prior.block)) {
     output.warn?.(`保留已有自定义配置，请手动核对: ${file}`);
     return null;
   }
-  if (!spec) validateRole(content, name, file);
+  validateRole(content, name, file);
   const bounds = findBlock(content, start, end);
   return { file, content, expected, block: content.slice(bounds.from, bounds.to) };
 }
@@ -82,7 +73,7 @@ function nativeRoleContent(client, { name, description, developer_instructions: 
 function planRole({ client, source, file, name, output, prior, unverified, resourceRoot }) {
   const body = canonical(fs.readFileSync(source, "utf8"));
   const role = validateRole(body, name, source);
-  if (client === "codex") return planMarkedFile({ source, body }, file, output, name, prior, unverified);
+  if (client === "codex") return planCodexRole(body, file, output, name, prior, unverified);
   if (client === "kiro") {
     const markdown = path.join(path.dirname(file), name + ".md");
     if (statIfPresent(markdown)) {
@@ -189,22 +180,8 @@ function planRoles(sources, userDir, client, output, { roleNames, unverified, ho
 function planUserConfig(repositoryRoot, userDir, client, output, scope = {}) {
   // doctor 和默认安装会检查全部配置。指定同步项时只处理选中的项，避免带入同一文件中其他规则的草稿。
   const all = !USER_SCOPES.some((key) => Object.hasOwn(scope, key));
-  const { roles = all, specKit = all, roleNames, unverified = (msg) => output.warn?.(msg) } = scope;
-  const changes = [];
-  const file = path.join(userDir, CLIENTS[client].instructions);
-  const spec = specKit && specKitInstructions(repositoryRoot, client);
-  let instructions = spec ? planMarkedFile(spec, file, output) : null;
-  for (const rule of USER_RULES) {
-    if (!all && !scope[rule.scope]) continue;
-    if (client === "kiro") {
-      const target = path.join(userDir, "steering", `ai-repository-${rule.scope}.md`);
-      const plan = planUserRule(repositoryRoot, rule, target, output);
-      if (plan) changes.push(plan);
-    } else {
-      instructions = planUserRule(repositoryRoot, rule, file, output, instructions);
-    }
-  }
-  if (instructions) changes.push(instructions);
+  const { roles = all, roleNames, unverified = (msg) => output.warn?.(msg) } = scope;
+  const changes = planUserRules(repositoryRoot, userDir, client, output, all ? null : scope);
   if (roles) {
     const sources = sharedSources(repositoryRoot, "agents");
     changes.push(...planRoles(sources, userDir, client, output, { roleNames, unverified, homeDir: scope.homeDir }));

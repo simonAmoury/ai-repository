@@ -54,7 +54,7 @@ function failRename(t, file) {
 
 function generate(cmd, args, { cwd }) {
   for (const name of SPEC_KIT) {
-    write(path.join(cwd, "project/.agents/skills", name, "SKILL.md"), "---\nname: " + name + "\n---\ncontent");
+    write(path.join(cwd, "project/.agents/skills", name, "SKILL.md"), "---\nname: " + name + "\ndescription: official\n---\ncontent");
   }
   return { status: 0 };
 }
@@ -182,7 +182,7 @@ for (const [client, Adapter, entry] of [
           const file = name.replace("speckit-", "speckit.") + ".md";
           write(path.join(cwd, "project/.kiro/prompts", file), "---\ndescription: example\n---\n\nRun " + name);
         } else {
-          write(path.join(cwd, "project/.claude/skills", name, "SKILL.md"), "---\nname: " + name + "\n---\ncontent");
+          write(path.join(cwd, "project/.claude/skills", name, "SKILL.md"), "---\nname: " + name + "\ndescription: official\n---\ncontent");
         }
       }
       return { status: 0 };
