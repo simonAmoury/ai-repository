@@ -79,6 +79,7 @@ for (const failAt of ["speckit-implement", "skills-manifest"]) {
     write(path.join(repo, "personal/skills/second/SKILL.md"), "2");
     write(path.join(repo, "personal/codex/spec-kit.md"), "## GitHub Spec Kit\n\nrules");
     write(path.join(repo, "personal/rules/steering/memory-sync.md"), "GLOBAL_MEMORY");
+    write(path.join(repo, "personal/rules/steering/agent-workflow.md"), "GLOBAL_WORKFLOW");
     const mock = failRename(t, path.join(dir, failAt === "skills-manifest" ? MANIFEST : failAt));
     assert.throws(() => adapter.installSkills(), /simulated failure/);
     assert.deepEqual(saved.map(read), originals);
@@ -87,6 +88,7 @@ for (const failAt of ["speckit-implement", "skills-manifest"]) {
     adapter.installSkills();
     assert.match(read(saved[0]), /new/);
     assert.match(read(saved[1]), /GLOBAL_MEMORY/);
+    assert.match(read(saved[1]), /GLOBAL_WORKFLOW/);
     assert.equal(read(keep), "local");
     for (const name of SPEC_KIT) assert.ok(fs.existsSync(path.join(dir, name, "SKILL.md")));
   });

@@ -12,12 +12,17 @@ const { RepositoryConfig } = require("../src/core/repository-config");
 const { treeHash } = require("../src/core/skill-installer");
 const { SPEC_KIT } = require("../src/core/spec-kit");
 
-test("换机实测三端的角色、技能、Spec Kit、记忆、项目规则、合成 MCP 和重复安装", (t) => {
+test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit、记忆、项目规则、合成 MCP 和重复安装", (t) => {
   const { repo, home, project, env, run } = clientFixture(t);
   const at = (file) => path.join(home, file);
   const repository = new RepositoryConfig(repo);
   const skills = repository.skills();
   const roles = ["backend", "frontend", "ops", "product", "qa", "reviewer"];
+  assert.deepEqual(fs.readdirSync(path.join(repo, "personal/agents")).filter((n) => n.endsWith(".toml")).sort(),
+    roles.map((n) => n + ".toml"));
+  const coordinator = "development-orchestration";
+  const workflow = read(path.join(repo, "personal/rules/steering/agent-workflow.md")).trim().replace(/\r\n/g, "\n");
+  assert.ok(workflow.includes(coordinator));
   const fixtureMcp = { mcpServers: { fixture: { command: process.execPath, args: ["--version"] } } };
   write(path.join(repo, "personal/mcp/settings.json"), JSON.stringify(fixtureMcp));
   write(path.join(project, "sql-guard.json"), '{"allowedDatabases":["fixture"],"allowedOperations":["SELECT"]}');
@@ -49,6 +54,14 @@ test("换机实测三端的角色、技能、Spec Kit、记忆、项目规则、
     const instructions = read(at(rules));
     assert.ok(instructions.includes(invocation) && instructions.includes(`ai-config.js ${client} skills`));
     assert.doesNotMatch(instructions, /{{\w+}}/);
+    const globalRules = client === "kiro" ? read(at(".kiro/steering/ai-repository-workflow.md")) : instructions;
+    assert.equal(globalRules.replace(/\r\n/g, "\n").split(workflow).length, 2, client + " 应只包含一份协作规则");
+    const main = at(path.join(dir, coordinator));
+    const entry = read(path.join(main, "SKILL.md"));
+    assert.ok(entry.split(/\r?\n/).includes("name: " + coordinator));
+    const references = new Set(Array.from(entry.matchAll(/\]\(references\/([^)]+)\)/g), (m) => m[1]));
+    assert.deepEqual(references, new Set(fs.readdirSync(path.join(main, "references"))));
+    for (const file of references) assert.ok(read(path.join(main, "references", file)).trim());
     for (const { name, dir: source } of skills) assert.equal(treeHash(at(path.join(dir, name))), treeHash(source));
     const resolver = at(path.join(dir, "managing-memory/resources/resolve-memory-root.js"));
     const root = execFileSync(process.execPath, [resolver], { env, cwd: project, encoding: "utf8" }).trim();
@@ -64,6 +77,7 @@ test("换机实测三端的角色、技能、Spec Kit、记忆、项目规则、
   }
   for (const file of ["AGENTS.md", "CLAUDE.md", ".kiro/steering/ai-repository.md"]) {
     let text = read(path.join(project, file));
+    assert.doesNotMatch(text, /agent-workflow\.md|development-orchestration/);
     if (file === "CLAUDE.md") {
       assert.match(text, /@\.claude\/hooks-rules\.md/);
       text += read(path.join(project, ".claude/hooks-rules.md"));

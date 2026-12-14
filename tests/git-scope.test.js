@@ -41,6 +41,40 @@ function setup(t) {
   return { repo, root, codex, global, git, cli, succeed, source, target, role, skill, copy, registered };
 }
 
+test("真实提交独立同步协作规则和记忆，跳过同一指令文件中含草稿的规则", (t) => {
+  const { repo, root, git, succeed } = setup(t);
+  const workflow = path.join(repo, "personal/rules/steering/agent-workflow.md");
+  const memory = path.join(repo, "personal/rules/steering/memory-sync.md");
+  write(workflow, "FLOW_1");
+  write(memory, "MEMORY_1");
+  git("add", "--all");
+  git("commit", "-m", "initial");
+  succeed("all", "skills");
+  succeed("hooks", "install");
+  function check(flow, memo) {
+    for (const [rules, lessons = rules] of [
+      [".codex/AGENTS.md"], [".claude/CLAUDE.md"],
+      [".kiro/steering/ai-repository-workflow.md", ".kiro/steering/ai-repository-memory.md"],
+    ]) {
+      const readHome = (file) => read(path.join(root, "home", file));
+      assert.ok(readHome(rules).includes(flow));
+      assert.ok(readHome(lessons).includes(memo));
+      assert.doesNotMatch(readHome(rules) + readHome(lessons), /DRAFT/);
+    }
+  }
+  write(workflow, "FLOW_2");
+  write(memory, "MEMORY_DRAFT");
+  git("add", "--", workflow);
+  git("commit", "-m", "workflow only");
+  check("FLOW_2", "MEMORY_1");
+  write(workflow, "FLOW_3");
+  write(memory, "MEMORY_2");
+  git("add", "--", workflow, memory);
+  write(workflow, "FLOW_DRAFT");
+  git("commit", "-m", "partial staging");
+  check("FLOW_2", "MEMORY_2");
+});
+
 test("真实提交只同步已提交的技能与角色，保留无关未暂存修改、删除和新增", (t) => {
   const { git, role, skill, copy, target, source, registered } = setup(t);
   for (const name of ["ops", "qa", "frontend"]) role(name, "published");

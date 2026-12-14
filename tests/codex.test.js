@@ -19,6 +19,29 @@ function setup(t) {
   return { source, target, role, install, warnings, home, repo };
 }
 
+test("旧 Codex 接口保留排除式范围，新协作规则支持独立同步和全量安装", (t) => {
+  const { repo, home, target, install } = setup(t);
+  const file = path.join(home, "AGENTS.md");
+  write(path.join(repo, "personal/codex/spec-kit.md"), "## GitHub Spec Kit\nfixture");
+  write(path.join(repo, "personal/rules/steering/memory-sync.md"), "MEMORY_ONLY");
+  write(path.join(repo, "personal/rules/steering/agent-workflow.md"), "COORDINATOR");
+  const sync = (scope) => installCodexUserConfig(repo, home, { log() {} }, scope);
+  sync({ roles: false });
+  const before = read(file);
+  assert.match(before, /GitHub Spec Kit/);
+  assert.match(before, /MEMORY_ONLY/);
+  assert.doesNotMatch(before, /COORDINATOR/);
+  assert.ok(!fs.existsSync(target("qa")));
+  sync({ specKit: false, memory: false });
+  assert.match(read(target("qa")), /task/);
+  assert.equal(read(file), before);
+  sync({ workflow: true });
+  assert.match(read(file), /COORDINATOR/);
+  const updated = read(file);
+  install();
+  assert.equal(read(file), updated);
+});
+
 test("验证全部源角色、用户合并结果和标记再写入，单项异常不部分升级", (t) => {
   const { source, target, install, role, home } = setup(t);
   install();

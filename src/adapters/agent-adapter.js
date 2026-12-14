@@ -5,6 +5,7 @@ const path = require("path");
 const { CLIENTS, sharedSources } = require("../core/client-profiles");
 const { applyChanges, withLock } = require("../core/files");
 const { planUserConfig, ROLES_MANIFEST } = require("../core/agent-user-config");
+const { USER_SCOPES } = require("../core/user-rules");
 const { planClientSpecKit } = require("../core/spec-kit");
 const { installSkills } = require("../core/skill-installer");
 const { applyJsonMcpServers, applyTomlMcpServers } = require("../core/user-mcp");
@@ -82,11 +83,12 @@ class AgentAdapter {
   }
 
   installSkills() {
-    return this.syncChanges({ skills: true, roles: true, specKit: true, memory: true, settings: true, restore: true });
+    const userConfig = Object.fromEntries(USER_SCOPES.map((key) => [key, true]));
+    return this.syncChanges({ skills: true, ...userConfig, settings: true, restore: true });
   }
 
   syncChanges(scope, settings = []) {
-    if (!scope.roles && !scope.specKit && !scope.memory) return this.publish(scope, settings);
+    if (!USER_SCOPES.some((key) => scope[key])) return this.publish(scope, settings);
     return withLock(path.join(this.userDir, ROLES_MANIFEST), () => {
       const files = this.planUserConfig(this.output, scope);
       const result = this.publish(scope, [...files, ...settings]);

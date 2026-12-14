@@ -4,8 +4,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { fixture, read, runCli, write } = require("./helpers");
-const { treeHash } = require("../src/core/skill-installer");
+const { fixture, read, repositoryRoot, runCli, write } = require("./helpers");
+const { MANIFEST, treeHash } = require("../src/core/skill-installer");
 
 test("doctor 对未接入环境只读，缺少安装或遇到未知客户端返回非零", (t) => {
   const { root, cli } = fixture(t);
@@ -16,6 +16,49 @@ test("doctor 对未接入环境只读，缺少安装或遇到未知客户端返�
   assert.match(result.stderr, /mcp init/);
   assert.equal(cli("doctor", "other").status, 1);
   assert.equal(treeHash(root), before);
+});
+
+test("doctor 从关联工作区核对已登记的主工作区，检测内容差异且拒绝其他克隆", (t) => {
+  const { root, cli, repo, home } = fixture(t);
+  const skill = "personal/skills/managing-memory";
+  fs.cpSync(path.join(repositoryRoot, skill), path.join(repo, skill), { recursive: true });
+  const entry = "personal/skills/example/SKILL.md";
+  write(path.join(repo, entry), "same");
+  const git = (...args) => require("node:child_process").execFileSync("git", ["-C", repo, "-c", "core.hooksPath=.no-hooks",
+    "-c", "core.autocrlf=false",
+    "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { stdio: "pipe" });
+  git("init");
+  git("add", ".");
+  git("commit", "-m", "fixture");
+  const branch = path.join(root, "临时 linked");
+  const unrelated = path.join(root, "another");
+  git("worktree", "add", "--detach", branch);
+  git("clone", "--local", repo, unrelated);
+  const result = cli("all", "skills");
+  assert.equal(result.status, 0, result.stderr);
+  const before = treeHash(home);
+  const inspect = (dir) => runCli(dir, home, ["doctor", "all"]);
+  const same = inspect(branch);
+  assert.equal(same.status, 0, same.stderr);
+  assert.equal(same.stdout.match(/登记在主工作区/g)?.length, 3);
+  const other = inspect(unrelated);
+  assert.equal(other.status, 1);
+  assert.equal(other.stderr.match(/未登记到当前仓库/g)?.length, 3);
+  write(path.join(branch, entry), "changed");
+  const drift = inspect(branch);
+  assert.equal(drift.status, 1);
+  assert.equal(drift.stderr.match(/example 缺失、来源有变化或副本过期/g)?.length, 3);
+  assert.equal(treeHash(home), before);
+
+  // Kiro 安装的是实体副本。即便内容完全相同，清单中的单项来源也不能越过登记仓库。
+  write(path.join(branch, entry), "same");
+  const file = path.join(home, ".kiro/skills", MANIFEST);
+  const manifest = JSON.parse(read(file));
+  manifest.skills.example.source = path.join(unrelated, "personal/skills/example");
+  write(file, JSON.stringify(manifest));
+  const mixed = inspect(branch);
+  assert.equal(mixed.status, 1);
+  assert.match(mixed.stderr, /kiro 的 example 缺失、来源有变化或副本过期/);
 });
 
 test("doctor 检查三端安装和项目差异，不执行连接命令且不泄露配置", (t) => {

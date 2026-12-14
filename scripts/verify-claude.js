@@ -64,7 +64,7 @@ test("Claude Code 会话实际发现角色、共享技能和 Spec Kit，读取�
     assert.ok(init.agents.includes(name), `缺少角色 ${name}`);
   }
   const input = requests.join("\n");
-  for (const marker of ["VERIFY_PROJECT_RULE", "GitHub Spec Kit", "变更影响边界", "代码作者名规则",
+  for (const marker of ["VERIFY_PROJECT_RULE", "GitHub Spec Kit", "Agent 协作与过程产物", "变更影响边界", "代码作者名规则",
     "MySQL SQL Guard", "MySQL SQL Audit Log"]) {
     assert.ok(input.includes(marker), `上下文缺少 ${marker}`);
   }

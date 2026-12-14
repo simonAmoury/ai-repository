@@ -16,7 +16,7 @@ const { ClaudeAdapter } = require("../src/adapters/claude-adapter");
 const { CodexAdapter } = require("../src/adapters/codex-adapter");
 const { KiroAdapter } = require("../src/adapters/kiro-adapter");
 
-const { repositoryRoot, workspace } = require("./helpers");
+const { repositoryRoot, workspace, write, read } = require("./helpers");
 
 function silentOutput() {
   return { log() {}, warn() {} };
@@ -63,7 +63,7 @@ test("Claude 适配保持原入口、用户级 Skills 与项目生成物，不�
   const claudeFile = path.join(project, "CLAUDE.md");
   const first = fs.readFileSync(claudeFile, "utf8");
   assert.match(first, /ai-repo-imports:start/);
-  assert.ok(first.includes("personal/rules/steering/agent-workflow.md"));
+  assert.ok(!first.includes("personal/rules/steering/agent-workflow.md"));
   assert.match(first, /personal\/rules\/steering\/language\.md/);
   assert.ok(fs.existsSync(path.join(project, ".claude", "hooks-rules.md")));
   assert.equal(fs.existsSync(path.join(project, ".mcp.json")), false);
@@ -78,21 +78,38 @@ test("Claude 适配保持原入口、用户级 Skills 与项目生成物，不�
   const skills = adapter.installSkills();
   assert.equal(skills.destination, path.join(home, ".claude", "skills"));
   assert.ok(fs.existsSync(path.join(skills.destination, "terminal-title", "SKILL.md")));
+  assertUserWorkflow(path.join(home, ".claude/CLAUDE.md"), second);
 });
 
-function assertModeRouting(content) {
-  const stages = [
-    "手动指定优先", "轻量模式", "标准模式", "先确认是否进入 Spec 模式",
-    "等待明确答复", "不初始化、不建分支、不写文件", "拒绝 Spec 后按标准模式继续",
-    "Spec 执行与恢复", "调度优先级", "用户指令优先", "简单任务不启动子 Agent", "默认自动调度",
-  ];
-  let offset = 0;
-  for (const stage of stages) {
-    const index = content.indexOf(stage, offset);
-    assert.ok(index >= offset, `缺少规则或顺序错误：${stage}`);
-    offset = index + stage.length;
-  }
+function assertUserWorkflow(file, projectRules) {
+  const source = path.join(repositoryRoot, "personal/rules/steering/agent-workflow.md");
+  const workflow = fs.readFileSync(source, "utf8").replace(/\r\n/g, "\n").trim();
+  const instructions = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  const start = "<!-- ai-repository:agent-workflow:begin -->";
+  const end = "<!-- ai-repository:agent-workflow:end -->";
+  assert.ok(instructions.includes([start, workflow, end].join("\n")));
+  assert.equal(instructions.split(workflow).length, 2);
+  assert.ok(!projectRules.replace(/\r\n/g, "\n").includes(workflow));
 }
+
+test("定向刷新协作规则不读取无关草稿，遇到重复标记不改写用户文件", (t) => {
+  const { home, root } = workspace(t);
+  const repo = path.join(root, "repository");
+  write(path.join(repo, "personal/agents/qa.toml"), "unfinished");
+  write(path.join(repo, "personal/spec-kit.md"), "unfinished");
+  write(path.join(repo, "personal/rules/steering/memory-sync.md"), "draft");
+  write(path.join(repo, "personal/rules/steering/agent-workflow.md"), "current");
+  const adapter = new CodexAdapter({ repository: new RepositoryConfig(repo), homeDir: home, output: silentOutput() });
+  const file = path.join(home, ".codex/AGENTS.md");
+  adapter.syncChanges({ workflow: true });
+  const block = "<!-- ai-repository:agent-workflow:begin -->\ncurrent\n<!-- ai-repository:agent-workflow:end -->\n";
+  assert.equal(read(file), block);
+  adapter.syncUserConfig({ workflow: true });
+  assert.equal(read(file), block);
+  write(file, block + block);
+  assert.throws(() => adapter.syncChanges({ workflow: true }), /托管区标记/);
+  assert.equal(read(file), block + block);
+});
 
 test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (t) => {
   const { home, project } = workspace(t);
@@ -110,12 +127,8 @@ test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (
   assert.match(first, /ai-repository:begin/);
   assert.match(first, /全部都用中文提问、回答我/);
   assert.match(first, /MySQL SQL Guard/);
-  const workflow = fs.readFileSync(path.join(repositoryRoot, "personal/rules/steering/agent-workflow.md"), "utf8");
-  assert.ok(first.replace(/\r\n/g, "\n").includes(workflow.replace(/\r\n/g, "\n").trim()));
-  assertModeRouting(first);
   for (const area of ["test", "docs"]) {
     const file = `.agent-artifacts/${area}/run/qa/output.md`;
-    assert.ok(first.includes(`.agent-artifacts/${area}/`));
     assert.equal(git(project, "check-ignore", file, "nested/" + file, area + "/source.md"), file);
   }
   assert.equal(fs.existsSync(path.join(project, ".codex", "config.toml")), false);
@@ -129,6 +142,7 @@ test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (
   const skills = adapter.installSkills();
   assert.equal(skills.destination, path.join(home, ".agents", "skills"));
   assert.ok(fs.existsSync(path.join(skills.destination, "write-online-sop", "SKILL.md")));
+  assertUserWorkflow(path.join(home, ".codex/AGENTS.md"), second);
 });
 
 test("codex skills 在新机器安装原有角色、reviewer 和 Spec Kit 用户约定，重复执行内容一致", (t) => {
@@ -250,7 +264,6 @@ test("Kiro 适配生成项目 steering 与用户级 Skills，不生成项目 MCP
   adapter.installProject(project);
   const steeringFile = path.join(project, ".kiro", "steering", "ai-repository.md");
   const first = fs.readFileSync(steeringFile, "utf8");
-  assertModeRouting(first);
   assert.match(first, /ai-repository:begin/);
   assert.match(first, /全部都用中文提问、回答我/);
   assert.match(first, /MySQL SQL Guard/);
@@ -266,6 +279,7 @@ test("Kiro 适配生成项目 steering 与用户级 Skills，不生成项目 MCP
   const skills = adapter.installSkills();
   assert.equal(skills.destination, path.join(home, ".kiro", "skills"));
   assert.ok(fs.existsSync(path.join(skills.destination, "write-online-sop", "SKILL.md")));
+  assertUserWorkflow(path.join(home, ".kiro/steering/ai-repository-workflow.md"), second);
 });
 
 // Kiro 的 skill 扫描是 readdir(withFileTypes) + isDirectory()，junction/symlink 会被整条跳过，

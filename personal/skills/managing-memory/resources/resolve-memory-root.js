@@ -11,7 +11,10 @@ const { mainWorktree } = require("./worktree");
 function findMemory(dir) {
   for (;;) {
     if (fs.existsSync(path.join(dir, "scripts", "ai-config.js"))) {
-      const main = fs.existsSync(path.join(dir, ".git")) && mainWorktree(dir);
+      // 与 memory status 一致。主工作区可直接读取，只有 .git 为文件时才需要跨工作区查询。
+      // Windows 隔离会话能读取已安装的配置，但 Git 可能拒绝查询另一用户拥有的配置仓库。
+      const git = fs.statSync(path.join(dir, ".git"), { throwIfNoEntry: false });
+      const main = git?.isFile() && mainWorktree(dir);
       const memory = path.join(main || dir, "memory");
       return fs.existsSync(memory) ? memory : null;
     }
@@ -31,6 +34,12 @@ function resolveMemoryRoot() {
     const record = value.skills?.["managing-memory"];
     if (value.generatedBy !== "ai-repository" || value.version !== 1 || record?.mode !== "copy"
         || !path.isAbsolute(record.source) || path.basename(record.source) !== "managing-memory") return null;
+    // 单项刷新可能来自临时工作区。优先使用登记的配置仓库，旧清单仍按技能来源查找。
+    if (value.repositoryRoot !== undefined) {
+      if (!path.isAbsolute(value.repositoryRoot)
+          || !fs.existsSync(path.join(value.repositoryRoot, "scripts", "ai-config.js"))) return null;
+      return findMemory(fs.realpathSync(value.repositoryRoot));
+    }
     return findMemory(fs.realpathSync(record.source));
   } catch {
     return null;

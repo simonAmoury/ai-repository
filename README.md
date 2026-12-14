@@ -1,6 +1,6 @@
 # AI Repository
 
-Codex、Claude Code 和 Kiro 共用六个专业角色、七个共享技能、九个 Spec Kit 工作流、项目规则、长期记忆和 MCP 配置。角色和规则各维护一份，按客户端格式分发。项目手写规则优先于公司规则，公司规则优先于个人规则。同名技能和 MCP Server 以公司层为准。
+Codex、Claude Code 和 Kiro 共用主 Agent 协作规则、六个专业角色、按需加载的技能、九个 Spec Kit 工作流、项目规则、长期记忆和 MCP 配置。角色和规则各维护一份，按客户端格式分发。项目手写规则优先于公司规则，公司规则优先于个人规则。同名技能和 MCP Server 以公司层为准。
 
 ## 新机器快速接入
 
@@ -30,7 +30,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 | 命令 | 效果 |
 |---|---|
-| `<agent> skills` | 安装或刷新共享技能、长期记忆规则、专业角色与 Spec Kit，Claude 另合并用户设置 |
+| `<agent> skills` | 安装或刷新共享技能、主 Agent 协作规则、长期记忆规则、专业角色与 Spec Kit，Claude 另合并用户设置 |
 | `<agent> install [项目目录]` | 更新项目入口的托管区，补齐 SQL 白名单模板并检查现有配置 |
 | `mcp init` | 用脱敏模板初始化尚不存在的本机配置文件 |
 | `<agent> mcp` | 读取真实配置，显式同步到指定客户端的用户级 MCP |
@@ -50,6 +50,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 可按实际客户端选择自定义用户目录。测试时设置 `AI_CONFIG_HOME` 会统一隔离三端的用户文件并忽略以下三个变量。项目目录及仓库内的真实配置仍按原路径读取。
 
 - `CODEX_HOME` 决定 Codex 角色、用户约定和 MCP 的位置。共享技能仍在 `~/.agents/skills/`。
+- 在关联工作区运行 `doctor` 时，若客户端登记在同一仓库的主工作区，会按当前分支逐项比对技能来源和内容，并提示实际登记位置。其他克隆的登记和内容不一致的技能仍会报错。诊断不会迁移安装，也不改变 Git Hook 的同步来源。
 - [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/settings) 同时重定向 Claude 的技能、角色、用户设置、约定和 `.claude.json`。
 - [`KIRO_HOME`](https://kiro.dev/docs/cli/reference/settings/) 在 Kiro CLI v3 指定全局配置的绝对路径。相对路径、卷根、用户主目录及其上级会回到 `~/.kiro`。
 
@@ -82,7 +83,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 ### 如何选择研发模式
 
-在已加载项目规则的会话中直接描述需求。主 Agent 先判断流程，再选择角色。明确指定模式时以你的选择为准。
+运行一次 `node scripts/ai-config.js all skills` 后，新开会话直接描述需求。主 Agent 先判断流程，再选择角色。明确指定模式时以你的选择为准。新项目无需先安装项目规则即可使用主 Agent 协作规则。
 
 | 日常说法 | 处理方式 |
 |---|---|
@@ -94,6 +95,19 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 | 继续上次的对账 Spec | 核对已有规格、任务与代码，接着未完成的步骤做 |
 
 复杂度取决于改动影响。解释库存字段通常走轻量模式，修改跨仓扣减规则则先询问。等待选择时只做必要的只读核对。拒绝 Spec 后按标准模式继续，仍验证高风险路径。已有 `.specify/` 不会让所有新任务自动进入 Spec。
+
+### 谁维护联调规范和进度
+
+主 Agent 在多角色协作、跨端契约变更、Spec 续做和跨阶段复测时按需读取 [研发协作技能](personal/skills/development-orchestration/SKILL.md)。简单任务、单项委派和等待模式确认都跳过。这个技能由现有主 Agent 使用，专业角色仍为六个。
+
+| 工作 | 已选 Spec | 标准模式 |
+|---|---|---|
+| 需求与验收 | 复用 `spec.md` 的需求编号和验收场景 | 复用工单、对话和现有验收条件 |
+| 设计与联调 | 引用项目已有设计，通常在 `plan.md`、`contracts/` 和 `quickstart.md` | 根据现有接口和调用方，只补齐会影响实现的约定 |
+| 进度 | 实施流程统一维护 `tasks.md`，子角色返回证据。项目已有的阶段检查照常执行 | 优先使用现有记录，普通任务在对话内汇总。确需跨会话交接时才保存简短记录 |
+| 交付 | 按原任务与验收编号核对当前版本的实现、联调和复测结果 | 按相同标准核对本次约定的行为 |
+
+例如后端接口和前端页面分别完成时，可以勾选各自已完成的实现任务。若联调只跑过模拟接口，要求真实请求的联调任务仍待办。主 Agent 负责安排联调、收回结果、按原任务更新进度。修复接口后只重验受影响的调用方和相邻行为。无需另写一份联调规范或进度表。规格质量清单 `checklists/` 的勾选仅表示相应评审结果。
 
 ### 角色如何选择工作深度
 
@@ -108,7 +122,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 | [审查](personal/skills/independent-review/SKILL.md) | 单个确定性反例 | 触发条件、影响、证据强度与修复复核 |
 | [运维](personal/skills/release-readiness/SKILL.md) | 单项只读状态核对 | 依赖顺序、放量与停止条件、数据恢复边界 |
 
-角色与配套技能随 `node scripts/ai-config.js all skills` 分发；目标项目用 `all install <项目目录>` 刷新调度规则。复用 managing-memory、engineering-conventions 和 write-online-sop，无需另外安装规格或经验管理框架。外部实践与用户案例见各技能参考页，仅用于选择验证方法，不要求业务项目采用同一技术栈。
+角色、协作规则与配套技能随 `node scripts/ai-config.js all skills` 分发。复用 managing-memory、engineering-conventions 和 write-online-sop，无需另外安装规格或经验管理框架。外部实践与用户案例见各技能参考页，仅用于选择验证方法，不要求业务项目采用同一技术栈。
 
 ### Product 什么时候介入
 
@@ -125,7 +139,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 ### 多角色协作与本地产物
 
-[协作规则](personal/rules/steering/agent-workflow.md) 随项目安装分发。加载后直接描述需求即可。手动指定优先，其次判断是否为简单任务，其余任务由主 Agent 自动选择最少的专业角色。仅主 Agent 调度，名额不足时分批执行。客户端或会话限制委派时，主 Agent 说明缺口和实际验证范围。
+[协作规则](personal/rules/steering/agent-workflow.md) 写入用户级 `~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md` 或 `~/.kiro/steering/ai-repository-workflow.md` 的 `ai-repository:agent-workflow` 托管区。手动指定优先，其余任务由主 Agent 自动选择最少的专业角色。仅主 Agent 调度，名额不足时分批执行。客户端或会话限制委派时，主 Agent 说明缺口和实际验证范围。
 
 | 你可以这样说 | 预期分工 |
 |---|---|
@@ -144,7 +158,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 └── docs/order-review/reviewer/    # 审查记录，其他角色各用自己的子目录
 ```
 
-已有 Codex 项目先运行 `node scripts/ai-config.js codex skills` 刷新角色，再运行 `node scripts/ai-config.js codex install <项目目录>` 更新项目规则。三端 install 都会将产物目录加入 Git 本地排除，子项目仅排除自身目录。仅在写入时创建目录。可在目标项目运行 `git check-ignore -v .agent-artifacts/test/check.txt .agent-artifacts/docs/check.md` 核对两条路径。已跟踪文件不受忽略规则影响，安装不会搬迁或删除旧文件。正式回归测试、交付文档和 Spec Kit 规格保留原路径。
+旧项目升级时先刷新用户级 `skills`，再对曾安装过旧规则的项目运行一次对应的 `install <项目目录>`，移除项目托管区中的旧协作规则。手写内容保留。三端 install 都会将产物目录加入 Git 本地排除，子项目仅排除自身目录。仅在写入时创建目录。可在目标项目运行 `git check-ignore -v .agent-artifacts/test/check.txt .agent-artifacts/docs/check.md` 核对两条路径。已跟踪文件不受忽略规则影响，安装不会搬迁或删除旧文件。正式回归测试、交付文档和 Spec Kit 规格保留原路径。
 
 ## 用户技能与 Git Hook
 
@@ -160,6 +174,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 | `company/skills/`、`personal/skills/` | 仅同步变更的技能到已接入的客户端 |
 | `personal/agents/` | 仅同步变更的角色到已接入的各端 |
 | `personal/rules/steering/memory-sync.md` | 同步已接入客户端的用户级长期记忆规则 |
+| `personal/rules/steering/agent-workflow.md` | 单独同步主 Agent 协作规则，保留同一文件的其他托管区和手写内容 |
 | `personal/spec-kit.md` | 向已接入的各端同步用户级 Spec Kit 约定，不在 Hook 中运行初始化 |
 | `personal/claude/user-settings.json`、`company/claude/user-settings.json` | 仅合并已接入的 Claude 用户设置 |
 | MCP、项目规则、普通文档 | 不自动改写用户 MCP 或项目文件 |
@@ -168,7 +183,7 @@ Claude 用户设置合入 `~/.claude/settings.json`。公司层同名键优先�
 
 ## 项目规则与 SQL
 
-- `personal/rules/steering/`、`company/rules/steering/` 存放常用规范，`rules/hooks/*.rule.json` 转换为工具使用前后的文字规则。Codex 和 Kiro 将手写内容放在通用规范之前。详细 Java 规范及工具示例见 [engineering-conventions](personal/skills/engineering-conventions/SKILL.md)。更新项目规则后重跑对应的 `install`。长期记忆规则由 `skills` 单独同步。Kiro 自有规则还可放在同目录其他 Markdown 文件中。
+- `personal/rules/steering/`、`company/rules/steering/` 存放常用规范，`rules/hooks/*.rule.json` 转换为工具使用前后的文字规则。Codex 和 Kiro 将手写内容放在通用规范之前。详细 Java 规范及工具示例见 [engineering-conventions](personal/skills/engineering-conventions/SKILL.md)。更新项目规则后重跑对应的 `install`。长期记忆和主 Agent 协作规则由 `skills` 单独同步。Kiro 自有规则还可放在同目录其他 Markdown 文件中。
 - `codex install` 与 `doctor codex <项目目录>` 按 [Codex 项目规则的读取顺序](https://developers.openai.com/codex/guides/agents-md/) 核对上级与当前文档的 UTF-8 字节数，默认合计上限 32 KiB。检查会考虑 `project_root_markers`、备用文件名、用户和可信目录的 `project_doc_max_bytes`。同级 `AGENTS.override.md`（包括空文件）遮挡入口、项目显式标为 `untrusted` 或额度不足时，两条命令均返回非零，安装保留原文件及信任设置。按需合并手写规则、精简内容或调整限额后再接入。启动参数和管理员配置可能影响实际加载结果，可在目标目录用 `codex debug prompt-input verify` 本地复核，避免公开完整提示词。
 - Claude 用 `@` 导入项目内可直接引用的规则和 Hook。由于[外部导入需要确认](https://code.claude.com/docs/en/memory)，项目目录以外、跨盘或路径含空格的规范直接写入托管区。更新内联内容、文件清单或 Hook 后重新接入。旧版 Hook 文件仅在内容完全匹配已知生成版本时接管，手写内容通过独立托管区保留。标记重复、缺失或顺序错误时中止。
 - `sql-guard.json` 仅在缺失时从模板创建。`allowedDatabases` 填实际授权的库名，`allowedOperations` 按最小需要填写操作，例如 `["SELECT"]`。禁用未填、空白或损坏的白名单对应的 SQL 操作。连接别名不能替代库名。
@@ -201,7 +216,7 @@ node scripts/ai-config.js memory status
 node --test tests
 ```
 
-先运行离线测试。装好 Specify CLI 后，可按需运行以下独立验收。各脚本使用临时用户目录，MCP 列表为空或仅含本地示例。
+先运行离线测试。装好 Specify CLI 后，可按需运行以下独立验收。各脚本使用临时用户目录，MCP 列表为空或仅含本地示例。实际委派与进度回写另按 [主 Agent 对话回归](tests/agent-workflow-scenarios.md) 和 [产品对话回归](tests/product-scenarios.md) 验证。
 
 | 命令 | 验证范围 |
 |---|---|

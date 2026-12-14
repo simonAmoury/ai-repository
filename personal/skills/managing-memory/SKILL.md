@@ -40,7 +40,7 @@ node "<本技能目录>/resources/resolve-memory-root.js"
 node "<本技能目录>/resources/resolve-memory-root.js" --project "<当前项目目录>"
 ```
 
-第一条返回 ai-repository 主工作区下的 `memory/` 绝对路径。实体副本通过安装清单定位来源，仓库迁移后重新执行对应的 `skills` 命令。第二条返回目标仓库主工作区的目录名，即使从 linked worktree 的子目录运行也沿用同一项目名。非 Git 项目请传项目根目录。读写共用这两个结果，核对代码时仍在当前工作区。
+第一条返回 ai-repository 主工作区下的 `memory/` 绝对路径。实体副本优先使用安装清单登记的配置仓库，旧清单按技能来源查找。仓库迁移后重新执行对应的 `skills` 命令。第二条返回目标仓库主工作区的目录名，即使从 linked worktree 的子目录运行也沿用同一项目名。非 Git 项目请传项目根目录。读写共用这两个结果，核对代码时仍在当前工作区。
 
 若 `memory/` 尚不存在，先执行 `node <ai-repository>/scripts/ai-config.js memory init` 初始化骨架。
 

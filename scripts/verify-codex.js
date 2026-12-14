@@ -29,10 +29,17 @@ test("真实 Codex 发现用户角色、共享技能和完整项目规则，诊�
   };
   run(0, "codex", "skills");
   run(0, "codex", "mcp");
-  assert.ok(prompt().includes("ai-repository:memory-sync:begin"));
+  const verifyUserRules = (text) => {
+    assert.ok(text.includes("ai-repository:memory-sync:begin"));
+    assert.equal(text.split("ai-repository:agent-workflow:begin").length, 2);
+    assert.equal(text.split("ai-repository:agent-workflow:end").length, 2);
+    assert.ok(text.includes("development-orchestration"));
+  };
+  verifyUserRules(prompt());
   run(0, "codex", "install", dir);
   run(0, "doctor", "codex", dir);
   const text = prompt();
+  verifyUserRules(text);
   const repository = new RepositoryConfig(repo);
   const markers = ["VERIFY_PROJECT_RULE", "MySQL SQL Guard", "ai-repository:end", "GitHub Spec Kit", "ai-repository:memory-sync:begin",
     ...repository.skills().map((item) => item.name), ...SPEC_KIT];
@@ -58,7 +65,9 @@ test("真实 Codex 发现用户角色、共享技能和完整项目规则，诊�
   const globalOverride = path.join(codex, "AGENTS.override.md");
   write(globalOverride, "GLOBAL_OVERRIDE_ONLY");
   assert.match(run(0, "doctor", "codex", dir).stderr, /AGENTS\.override\.md/);
-  assert.ok(prompt().includes("GLOBAL_OVERRIDE_ONLY"));
+  const overridden = prompt();
+  assert.ok(overridden.includes("GLOBAL_OVERRIDE_ONLY"));
+  assert.ok(!overridden.includes("ai-repository:agent-workflow:begin"));
   write(globalOverride, " \n");
   assert.doesNotMatch(run(0, "doctor", "codex", dir).stderr, /AGENTS\.override\.md/);
   assert.ok(prompt().includes("GitHub Spec Kit"));

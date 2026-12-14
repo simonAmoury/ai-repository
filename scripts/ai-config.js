@@ -33,7 +33,7 @@ function usage() {
 
 说明:
   - doctor 只读检查已登记的客户端、角色、MCP 和可选项目规则，不建立数据库连接
-  - skills 分发共享技能、专业角色和 Spec Kit，Claude 同时合并用户设置
+  - skills 分发主 Agent 协作与长期记忆规则、共享技能、专业角色和 Spec Kit，Claude 同时合并用户设置
   - all 对已支持的所有客户端逐个执行，任一端失败返回非零。MCP 由单独的 mcp 命令同步
   - mcp init 仅初始化缺失的 settings.json，模板不能直接同步
   - mcp 将 MCP 写入用户级配置（Claude ~/.claude.json、Codex ~/.codex/config.toml、Kiro ~/.kiro/settings/mcp.json），只覆盖仓库声明的同名 Server

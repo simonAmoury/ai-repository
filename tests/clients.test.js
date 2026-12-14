@@ -31,6 +31,49 @@ function setup(t) {
   return { ...workspace, files, source, role, ok };
 }
 
+test("三端升级将项目内的协作规则移到用户级，保留手写内容，doctor 只读检查过期和遮挡", (t) => {
+  const { repo, home, project, cli, ok } = setup(t);
+  const steering = path.join(repo, "personal/rules/steering");
+  const old = path.join(steering, "old-workflow.md");
+  const source = path.join(steering, "agent-workflow.md");
+  const users = [".codex/AGENTS.md", ".claude/CLAUDE.md", ".kiro/steering/ai-repository-workflow.md"]
+    .map((file) => path.join(home, file));
+  const projects = ["AGENTS.md", "CLAUDE.md", ".kiro/steering/ai-repository.md"]
+    .map((file) => path.join(project, file));
+  write(old, "OLD_WORKFLOW");
+  ok("all", "install", project);
+  for (const file of projects) {
+    assert.match(read(file), /OLD_WORKFLOW/);
+    fs.appendFileSync(file, "\nPROJECT_CUSTOM\n");
+  }
+  fs.renameSync(old, source);
+  write(source, "NEW_WORKFLOW\nline 2");
+  const block = "custom\r\n<!-- ai-repository:agent-workflow:begin -->\r\nOLD_WORKFLOW\r\n<!-- ai-repository:agent-workflow:end -->\r\nkeep\r\n";
+  for (const file of users) write(file, block);
+  ok("all", "skills");
+  for (const file of users) assert.equal(read(file), block.replace("OLD_WORKFLOW", "NEW_WORKFLOW\r\nline 2"));
+  assert.match(cli("doctor", "all", project).stderr, /项目规则缺失或已过期/);
+  ok("all", "install", project);
+  for (const file of projects) {
+    assert.match(read(file), /PROJECT_CUSTOM/);
+    assert.doesNotMatch(read(file), /OLD_WORKFLOW|NEW_WORKFLOW|agent-workflow\.md/);
+  }
+  const before = [treeHash(home), treeHash(project)];
+  ok("all", "skills");
+  ok("all", "install", project);
+  ok("doctor", "all", project);
+  assert.deepEqual([treeHash(home), treeHash(project)], before);
+  write(path.join(home, ".codex/AGENTS.override.md"), "other");
+  write(source, "UPDATED_WORKFLOW");
+  const prior = treeHash(home);
+  const report = cli("doctor", "all", project);
+  assert.equal(report.status, 1);
+  assert.match(report.stderr, /AGENTS\.override\.md.*Agent 协作规则/);
+  assert.equal(report.stderr.match(/用户配置待同步/g)?.length, 3);
+  assert.doesNotMatch(report.stderr, /项目规则缺失或已过期/);
+  assert.equal(treeHash(home), prior);
+});
+
 test("all 分发同一份角色、技能、项目规则和显式 MCP，自检只读且两种写法一致", (t) => {
   const { files, home, project, ok } = setup(t);
   ok("all", "skills");

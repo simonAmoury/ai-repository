@@ -6,7 +6,8 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const { fixture, repositoryRoot, read, write, runCli } = require("./helpers");
-const { MEMORY_RULE } = require("../src/core/user-memory");
+const { installSkills, MANIFEST } = require("../src/core/skill-installer");
+const MEMORY_RULE = "personal/rules/steering/memory-sync.md";
 
 for (const [name, userFile, projectFile] of [
   ["codex", ".codex/AGENTS.md", "AGENTS.md"],
@@ -39,6 +40,35 @@ for (const [name, userFile, projectFile] of [
     assert.equal(read(file), first.replace("GLOBAL_MEMORY", "UPDATED"));
   });
 }
+
+test("隔离会话读取配置主工作区无需 Git，定向刷新与旧版安装均可定位记忆", (t) => {
+  const { root, repo, home } = fixture(t);
+  const skill = "personal/skills/managing-memory";
+  const source = path.join(repo, skill);
+  fs.cpSync(path.join(repositoryRoot, skill), source, { recursive: true });
+  write(path.join(repo, "memory/global/lessons.md"), "shared");
+  execFileSync("git", ["init", "-q", repo]);
+  const run = (dir) => execFileSync(process.execPath, [path.join(dir, "resources/resolve-memory-root.js")], {
+    env: { ...process.env, PATH: "" }, encoding: "utf8", stdio: "pipe",
+  }).trim();
+  const expected = path.join(repo, "memory");
+  assert.equal(run(source), expected);
+  const temp = path.join(root, "snapshot", skill);
+  fs.cpSync(source, temp, { recursive: true });
+  const dest = path.join(home, "skills");
+  installSkills([{ name: "managing-memory", dir: temp }], dest, "copy", repo);
+  const installed = path.join(dest, "managing-memory");
+  assert.equal(run(installed), expected);
+  const file = path.join(dest, MANIFEST);
+  const manifest = JSON.parse(read(file));
+  manifest.repositoryRoot = path.join(root, "missing");
+  write(file, JSON.stringify(manifest));
+  assert.throws(() => run(installed));
+  delete manifest.repositoryRoot;
+  manifest.skills["managing-memory"].source = source;
+  write(file, JSON.stringify(manifest));
+  assert.equal(run(installed), expected);
+});
 
 test("配置仓库和业务仓库各自使用主工作区，复制安装可在子目录读取", (t) => {
   const { root, repo, home } = fixture(t);

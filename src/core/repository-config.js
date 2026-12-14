@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { isRecord, readJsonObject } = require("./files");
-const { MEMORY_RULE } = require("./user-memory");
+const { USER_RULES } = require("./user-rules");
 const { validateMcp } = require("./mcp-config");
 
 function listFiles(dir, suffix) {
@@ -23,7 +23,7 @@ function loadLayer(root, layer) {
   return {
     get steering() {
       return listFiles(path.join(dir, "rules", "steering"), ".md")
-        .filter((file) => file !== path.join(root, MEMORY_RULE))
+        .filter((file) => !USER_RULES.some((rule) => file === path.join(root, rule.source)))
         .map((file) => ({ layer, file, name: path.basename(file), content: fs.readFileSync(file, "utf8") }));
     },
     get hooks() {

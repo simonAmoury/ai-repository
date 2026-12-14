@@ -1,6 +1,6 @@
 "use strict";
 
-const { MEMORY_RULE } = require("./user-memory");
+const { USER_RULES } = require("./user-rules");
 const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
@@ -8,6 +8,7 @@ const { mergeUserSettings, readSettings } = require("./claude-user-settings");
 const { CLIENTS, specKitInstructions } = require("./client-profiles");
 const { statIfPresent } = require("./files");
 const { gitHooksStatus } = require("./git-hooks");
+const { mainRepositoryRoot } = require("./memory-store");
 const { checkProjectDocuments } = require("./codex-documents");
 const { parseServers, validateCodexServers } = require("./mcp-toml");
 const { checkSqlGuard } = require("./project-support");
@@ -31,9 +32,15 @@ function available(command) {
 function checkSkills(adapter, name, report) {
   const { repository } = adapter;
   const dir = adapter.skillsDirectory();
+  let main;
   if (!belongsToRepository(dir, repository.root, adapter.codexHome)) {
-    report.error(`${name} 未登记到当前仓库，请执行 ${name} skills`);
-    return;
+    // 只读诊断允许从同一仓库的关联工作区比对主工作区安装。Hook 仍严格按原登记目录同步。
+    main = mainRepositoryRoot(repository.root);
+    if (!path.relative(main, repository.root) || !belongsToRepository(dir, main, adapter.codexHome)) {
+      report.error(`${name} 未登记到当前仓库，请执行 ${name} skills`);
+      return;
+    }
+    report.info(`${name} 登记在主工作区 ${main}，按当前工作区校验技能内容，自动同步来源不变`);
   }
   const records = readManifest(dir).skills;
   const expected = repository.skills();
@@ -43,9 +50,13 @@ function checkSkills(adapter, name, report) {
     const state = managedState(target, record);
     if (state === "conflict") {
       report.warn(`${name} 的 ${skill} 为本地独立或已修改的技能，保留现有文件`);
-    } else if (state !== "managed" || path.relative(source, record.source)
+      continue;
+    }
+    const fromMain = main && record && path.relative(main, record.source) === path.relative(repository.root, source);
+    if (state !== "managed" || (!fromMain && path.relative(source, record.source))
         || !fs.existsSync(path.join(target, "SKILL.md")) || (name === "kiro" && record.mode !== "copy")
-        || (record.mode === "copy" && treeHash(source) !== record.sha256)) {
+        || (record.mode === "copy" && treeHash(source) !== record.sha256)
+        || (fromMain && record.mode === "link" && treeHash(source) !== treeHash(target))) {
       report.error(`${name} 的 ${skill} 缺失、来源有变化或副本过期，请执行 ${name} skills`);
     }
   }
@@ -73,9 +84,11 @@ function checkSpecKit(adapter, client, report) {
   const override = path.join(adapter.userDir, "AGENTS.override.md");
   if (client === "codex" && fs.statSync(override, { throwIfNoEntry: false })?.isFile()) {
     const body = fs.readFileSync(override, "utf8").replace(/\r\n/g, "\n").trim();
-    const memory = path.join(adapter.repository.root, MEMORY_RULE);
-    if (body && fs.existsSync(memory) && !body.includes(fs.readFileSync(memory, "utf8").replace(/\r\n/g, "\n").trim())) {
-      report.warn(override + " 优先于用户 AGENTS.md，请核对该文件是否包含长期记忆规则");
+    for (const rule of USER_RULES) {
+      const source = path.join(adapter.repository.root, rule.source);
+      if (body && fs.existsSync(source) && !body.includes(fs.readFileSync(source, "utf8").replace(/\r\n/g, "\n").trim())) {
+        report.warn(`${override} 优先于用户 AGENTS.md，请核对该文件是否包含${rule.label}`);
+      }
     }
     if (body && spec && !body.includes(spec.body.replace(/\r\n/g, "\n").trim())) {
       report.warn(`${override} 优先于用户 AGENTS.md，请核对该文件是否包含 Spec Kit 约定`);

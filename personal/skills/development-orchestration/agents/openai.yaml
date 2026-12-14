@@ -1,0 +1,4 @@
+interface:
+  display_name: "研发协作"
+  short_description: "主 Agent 按现有设计和任务调度专业角色，核实联调、复测与交付进度"
+  default_prompt: "使用 $development-orchestration 按现有任务和验收条件协调本次研发，核实最新进度与证据。"

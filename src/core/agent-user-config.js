@@ -5,7 +5,7 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { isRecord, readJsonObject, readTextIfPresent, statIfPresent } = require("./files");
 const { findBlock, updateManagedBlock } = require("./managed-block");
-const { planUserMemory } = require("./user-memory");
+const { USER_RULES, USER_SCOPES, planUserRule } = require("./user-rules");
 const { CLIENTS, sharedSources, specKitInstructions } = require("./client-profiles");
 const { parseToml } = require("./mcp-toml");
 
@@ -187,17 +187,21 @@ function planRoles(sources, userDir, client, output, { roleNames, unverified, ho
 }
 
 function planUserConfig(repositoryRoot, userDir, client, output, scope = {}) {
-  const { roles = true, specKit = true, memory = true, roleNames, unverified = (msg) => output.warn?.(msg) } = scope;
+  // doctor 和默认安装会检查全部配置。指定同步项时只处理选中的项，避免带入同一文件中其他规则的草稿。
+  const all = !USER_SCOPES.some((key) => Object.hasOwn(scope, key));
+  const { roles = all, specKit = all, roleNames, unverified = (msg) => output.warn?.(msg) } = scope;
   const changes = [];
   const file = path.join(userDir, CLIENTS[client].instructions);
   const spec = specKit && specKitInstructions(repositoryRoot, client);
   let instructions = spec ? planMarkedFile(spec, file, output) : null;
-  if (memory) {
+  for (const rule of USER_RULES) {
+    if (!all && !scope[rule.scope]) continue;
     if (client === "kiro") {
-      const plan = planUserMemory(repositoryRoot, path.join(userDir, "steering/ai-repository-memory.md"), output);
+      const target = path.join(userDir, "steering", `ai-repository-${rule.scope}.md`);
+      const plan = planUserRule(repositoryRoot, rule, target, output);
       if (plan) changes.push(plan);
     } else {
-      instructions = planUserMemory(repositoryRoot, file, output, instructions);
+      instructions = planUserRule(repositoryRoot, rule, file, output, instructions);
     }
   }
   if (instructions) changes.push(instructions);

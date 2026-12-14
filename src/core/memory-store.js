@@ -72,14 +72,17 @@ const LESSONS = [
   "",
 ].join("\n");
 
-function memoryRoot(repositoryRoot) {
+function mainRepositoryRoot(repositoryRoot) {
   const root = path.resolve(repositoryRoot);
   if (fs.statSync(path.join(root, ".git"), { throwIfNoEntry: false })?.isFile()) {
     const { mainWorktree } = require("../../personal/skills/managing-memory/resources/worktree");
-    const main = mainWorktree(root);
-    if (main) return path.join(main, "memory");
+    return mainWorktree(root) || root;
   }
-  return path.join(root, "memory");
+  return root;
+}
+
+function memoryRoot(repositoryRoot) {
+  return path.join(mainRepositoryRoot(repositoryRoot), "memory");
 }
 
 function ensureScaffold(repositoryRoot) {
@@ -131,4 +134,4 @@ function status(repositoryRoot) {
   };
 }
 
-module.exports = { memoryRoot, ensureScaffold, status, listProjectMemories, countLessons };
+module.exports = { mainRepositoryRoot, memoryRoot, ensureScaffold, status, listProjectMemories, countLessons };
