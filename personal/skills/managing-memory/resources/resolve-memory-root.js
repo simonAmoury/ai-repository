@@ -6,12 +6,15 @@
 
 const fs = require("fs");
 const path = require("path");
+const { mainWorktree } = require("./worktree");
 
 function findMemory(dir) {
   for (;;) {
-    const hasMemory = fs.existsSync(path.join(dir, "memory"));
-    const hasScript = fs.existsSync(path.join(dir, "scripts", "ai-config.js"));
-    if (hasMemory && hasScript) return path.join(dir, "memory");
+    if (fs.existsSync(path.join(dir, "scripts", "ai-config.js"))) {
+      const main = fs.existsSync(path.join(dir, ".git")) && mainWorktree(dir);
+      const memory = path.join(main || dir, "memory");
+      return fs.existsSync(memory) ? memory : null;
+    }
     const parent = path.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -20,11 +23,9 @@ function findMemory(dir) {
 
 function resolveMemoryRoot() {
   const real = fs.realpathSync(__dirname);
-  const root = findMemory(real);
-  if (root) return root;
   // Kiro 和未取得链接权限的安装使用实体副本，真实来源由同级安装清单记录。
   const manifest = path.resolve(real, "..", "..", ".ai-repository-skills.json");
-  if (!fs.existsSync(manifest)) return null;
+  if (!fs.existsSync(manifest)) return findMemory(real);
   try {
     const value = JSON.parse(fs.readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""));
     const record = value.skills?.["managing-memory"];
@@ -36,9 +37,19 @@ function resolveMemoryRoot() {
   }
 }
 
-const root = resolveMemoryRoot();
-if (!root) {
-  process.stderr.write("未找到 ai-repository/memory，请确认 ai-repository 位置或运行 memory init\n");
-  process.exit(1);
+if (process.argv[2] === "--project") {
+  const dir = path.resolve(process.argv[3] || ".");
+  if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+    process.stderr.write("项目目录不存在: " + dir + "\n");
+    process.exitCode = 1;
+  } else {
+    console.log(path.basename(mainWorktree(dir) || dir));
+  }
+} else {
+  const root = resolveMemoryRoot();
+  if (root) console.log(root);
+  else {
+    process.stderr.write("未找到 ai-repository/memory，请确认 ai-repository 位置或运行 memory init\n");
+    process.exitCode = 1;
+  }
 }
-process.stdout.write(`${root}\n`);

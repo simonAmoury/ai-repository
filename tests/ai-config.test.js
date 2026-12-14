@@ -205,7 +205,9 @@ test("Codex 跳过手写同名 QA 和自定义 Spec Kit 章节并提示冲突", 
   adapter.installSkills();
   assert.equal(fs.readFileSync(roleFile, "utf8"), role);
   assert.ok(fs.existsSync(path.join(target, "agents", "backend.toml")));
-  assert.equal(fs.readFileSync(rulesFile, "utf8"), rules);
+  const [custom, memory] = fs.readFileSync(rulesFile, "utf8").split("<!-- ai-repository:memory-sync:begin -->");
+  assert.equal(custom, rules + "\n");
+  assert.match(memory, /global\/lessons.md/);
   assert.match(warnings.join("\n"), /qa/i);
   assert.match(warnings.join("\n"), /spec.kit|AGENTS\.md/i);
 });

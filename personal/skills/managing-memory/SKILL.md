@@ -3,7 +3,7 @@ name: managing-memory
 description: 读写跨会话长期记忆时使用。当需要在开始一个开发任务前查历史经验、把已完成任务的核心逻辑/设计/踩坑沉淀下来、或记录跨项目通用的反复犯错点时，加载本 skill，套用统一的记忆库位置、文件格式与「先查记忆→与最新代码交叉验证→再动手」的流程。适用于 Claude / Codex / Kiro，记忆库统一存放在 ai-repository/memory。
 allowed-tools: "Bash(node:*), Read, Write, Glob, Grep"
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # 长期记忆管理
@@ -33,18 +33,14 @@ metadata:
 
 ## 一、记忆库位置
 
-记忆库在 ai-repository 仓库根下的 `memory/` 目录。定位方式（任选其一）：
+在目标项目中运行下列命令，把占位符替换为本技能的实际安装目录及目标项目路径。
 
-1. 标准路径：`D:\hub\ai-repository\memory`（团队约定的 ai-repository 克隆位置）。
-2. 运行解析脚本（跨机器稳健，推荐不确定时使用）：
+```bash
+node "<本技能目录>/resources/resolve-memory-root.js"
+node "<本技能目录>/resources/resolve-memory-root.js" --project "<当前项目目录>"
+```
 
-   ```bash
-   node <本 skill 目录>/resources/resolve-memory-root.js
-   ```
-
-   脚本从自身位置向上查找 ai-repository 根并打印 `memory` 绝对路径。实体副本会通过安装目录的 `.ai-repository-skills.json` 定位来源。仓库迁移后先重新执行对应的 `skills` 命令。
-3. 若知道 ai-repository 位置：`node <ai-repository>/scripts/ai-config.js memory status`，
-   会打印记忆库根目录、全局教训条目数、各项目记忆清单。
+第一条返回 ai-repository 主工作区下的 `memory/` 绝对路径。实体副本通过安装清单定位来源，仓库迁移后重新执行对应的 `skills` 命令。第二条返回目标仓库主工作区的目录名，即使从 linked worktree 的子目录运行也沿用同一项目名。非 Git 项目请传项目根目录。读写共用这两个结果，核对代码时仍在当前工作区。
 
 若 `memory/` 尚不存在，先执行 `node <ai-repository>/scripts/ai-config.js memory init` 初始化骨架。
 
@@ -57,7 +53,7 @@ memory/
 ```
 
 - 全局教训与项目记忆均随 git 跨机器同步。项目记忆里不得写入密钥、凭据、大段代码原文。
-- `<项目名>` 用仓库目录名（如 `pac-platform`）；`<需求-slug>` 用短横线小写（如 `offline-approve-link-macro-whitelist`）。
+- `<项目名>` 用上述脚本返回的主工作区目录名（如 `pac-platform`）；`<需求-slug>` 用短横线小写（如 `offline-approve-link-macro-whitelist`）。
 
 ## 三、业务需求级记忆格式
 

@@ -20,6 +20,7 @@ function setup(t) {
     return git("rev-parse", "HEAD");
   };
   const files = {
+    memory: "personal/rules/steering/memory-sync.md",
     spec: "personal/codex/spec-kit.md", role: "personal/codex/agents/qa.toml",
     skill: "personal/skills/demo/SKILL.md", settings: "personal/claude/user-settings.json",
   };
@@ -53,6 +54,10 @@ test("Git Hook 按来源和变更范围同步，跳过未接入的客户端和 M
   assert.equal(read(settings), '{"env":{"DEMO":"mine"}}');
   assert.match(read(codex), /custom/);
   assert.deepEqual(fs.readdirSync(kiro), []);
+  update("memory", "GLOBAL_MEMORY");
+  assert.equal(sync().status, 0);
+  for (const file of [".codex/AGENTS.md", ".claude/CLAUDE.md"]) assert.match(read(path.join(home, file)), /GLOBAL_MEMORY/);
+  assert.equal(fs.existsSync(path.join(home, ".kiro/steering")), false);
   update("spec", "## GitHub Spec Kit\n\nOnly instructions\n");
   assert.equal(sync().status, 0);
   assert.match(read(path.join(home, ".codex/AGENTS.md")), /Only instructions/);

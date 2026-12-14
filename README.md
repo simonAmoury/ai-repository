@@ -30,7 +30,7 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 
 | 命令 | 效果 |
 |---|---|
-| `<agent> skills` | 安装或刷新用户级共享技能，Codex 同步角色与 Spec Kit，Claude 合并用户设置 |
+| `<agent> skills` | 安装或刷新用户级共享技能和长期记忆规则，Codex 同步角色与 Spec Kit，Claude 合并用户设置 |
 | `<agent> install [项目目录]` | 更新项目入口的托管区，补齐 SQL 白名单模板并检查现有配置 |
 | `mcp init` | 用脱敏模板初始化尚不存在的本机配置文件 |
 | `<agent> mcp` | 读取真实配置，显式同步到指定客户端的用户级 MCP |
@@ -81,6 +81,7 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 |---|---|
 | `company/skills/`、`personal/skills/` | 仅同步变更的技能到已接入的客户端 |
 | `personal/codex/agents/` | 仅同步变更的角色到已接入的 Codex |
+| `personal/rules/steering/memory-sync.md` | 同步已接入客户端的用户级长期记忆规则 |
 | `personal/codex/spec-kit.md` | 同步用户级 Spec Kit 约定，不在 Hook 中运行初始化 |
 | `personal/claude/user-settings.json`、`company/claude/user-settings.json` | 仅合并已接入的 Claude 用户设置 |
 | MCP、项目规则、普通文档 | 不自动改写用户 MCP 或项目文件 |
@@ -89,7 +90,7 @@ Claude 用户设置合入 `~/.claude/settings.json`。公司层同名键优先�
 
 ## 项目规则与 SQL
 
-- `personal/rules/steering/`、`company/rules/steering/` 存放常用规范，`rules/hooks/*.rule.json` 转换为工具使用前后的文字规则。Codex 和 Kiro 将手写内容放在通用规范之前。详细 Java 规范及工具示例见 [engineering-conventions](personal/skills/engineering-conventions/SKILL.md)。更新源规则后重跑对应的 `install`。Kiro 自有规则还可放在同目录其他 Markdown 文件中。
+- `personal/rules/steering/`、`company/rules/steering/` 存放常用规范，`rules/hooks/*.rule.json` 转换为工具使用前后的文字规则。Codex 和 Kiro 将手写内容放在通用规范之前。详细 Java 规范及工具示例见 [engineering-conventions](personal/skills/engineering-conventions/SKILL.md)。更新项目规则后重跑对应的 `install`。长期记忆规则由 `skills` 单独同步。Kiro 自有规则还可放在同目录其他 Markdown 文件中。
 - `codex install` 与 `doctor codex <项目目录>` 按 [Codex 项目规则的读取顺序](https://developers.openai.com/codex/guides/agents-md/) 核对上级与当前文档的 UTF-8 字节数，默认合计上限 32 KiB。检查会考虑 `project_root_markers`、备用文件名、用户和可信目录的 `project_doc_max_bytes`。同级 `AGENTS.override.md`（包括空文件）遮挡入口、项目显式标为 `untrusted` 或额度不足时，两条命令均返回非零，安装保留原文件及信任设置。按需合并手写规则、精简内容或调整限额后再接入。启动参数和管理员配置可能影响实际加载结果，可在目标目录用 `codex debug prompt-input verify` 本地复核，避免公开完整提示词。
 - Claude 用 `@` 导入规则。跨盘保留绝对路径，含空格的路径改为内联。更新内联内容、文件清单或 Hook 后重新接入。旧版 Hook 文件仅在内容完全匹配已知生成版本时接管，手写内容通过独立托管区保留。标记重复、缺失或顺序错误时中止。
 - `sql-guard.json` 仅在缺失时从模板创建。`allowedDatabases` 填实际授权的库名，`allowedOperations` 按最小需要填写操作，例如 `["SELECT"]`。禁用未填、空白或损坏的白名单对应的 SQL 操作。连接别名不能替代库名。
@@ -111,7 +112,9 @@ node scripts/ai-config.js doctor codex
 
 ## 记忆与验证
 
-[记忆库](memory/README.md) 由三个客户端共享。开发前用当前实现复核相关记忆。`memory/global/lessons.md` 放跨项目教训，`memory/projects/<项目名>/<需求>.md` 放需求逻辑、实现、踩坑和复核锚点。按 [managing-memory](personal/skills/managing-memory/SKILL.md) 约定去重和脱敏。全局记忆由用户决定是否提交。
+升级时从长期保留的 ai-repository 主工作区执行 `node scripts/ai-config.js codex skills`（Claude、Kiro 分别换用 `claude`、`kiro`），再新开会话。规则写入用户级 `~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md` 或 `~/.kiro/steering/ai-repository-memory.md` 的独立托管区。新项目和新 worktree 无需先执行项目安装即可读取。旧项目重跑对应的 `install` 可清除项目托管区里的旧规则。
+
+[记忆库](memory/README.md) 由三个客户端共享。解析脚本和 `memory init/status` 使用 ai-repository 主工作区的 `memory/`。用 `node personal/skills/managing-memory/resources/resolve-memory-root.js --project "<项目路径>"` 查看项目名。Git 项目按主工作区目录名归档，非 Git 项目传项目根目录。开发前用当前实现复核相关记忆。`memory/global/lessons.md` 放跨项目教训，`memory/projects/<项目名>/<需求>.md` 放需求逻辑、实现、踩坑和复核锚点。按 [managing-memory](personal/skills/managing-memory/SKILL.md) 约定去重和脱敏。全局记忆由用户决定是否提交。
 
 ```powershell
 node scripts/ai-config.js memory status

@@ -105,7 +105,7 @@ test("复制安装的 managing-memory 可通过清单定位到原仓库", (t) =>
   installSkills([{ name: "managing-memory", dir }], dest, "copy", repositoryRoot);
   const script = path.join(dest, "managing-memory/resources/resolve-memory-root.js");
   const result = execFileSync(process.execPath, [script], { encoding: "utf8" }).trim();
-  assert.equal(result, path.join(repositoryRoot, "memory"));
+  assert.equal(result, require("../src/core/memory-store").memoryRoot(repositoryRoot));
 });
 
 test("所有共享 Skill 的名称、描述和元数据可供跨工具发现", () => {

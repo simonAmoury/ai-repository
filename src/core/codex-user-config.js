@@ -6,6 +6,7 @@ const { createHash } = require("node:crypto");
 const { applyChanges, isRecord, readJsonObject, readTextIfPresent, statIfPresent, withLock } = require("./files");
 const { findBlock, updateManagedBlock } = require("./managed-block");
 const { parseToml } = require("./mcp-toml");
+const { planUserMemory } = require("./user-memory");
 
 const ROLES_MANIFEST = ".ai-repository-roles.json";
 const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -133,15 +134,15 @@ function planRoles(source, codexHome, manifest, output, roleNames, unverified) {
   return [...changes, { file: manifest, content, expected: expectedManifest }];
 }
 
-function planCodexUserConfig(repositoryRoot, codexHome, output, { roles = true, specKit = true, roleNames, unverified = (msg) => output.warn?.(msg) } = {}) {
+function planCodexUserConfig(repositoryRoot, codexHome, output, { roles = true, specKit = true, memory = true, roleNames, unverified = (msg) => output.warn?.(msg) } = {}) {
   const source = path.join(repositoryRoot, "personal", "codex");
   const roleDir = path.join(source, "agents");
   const spec = path.join(source, "spec-kit.md");
   const changes = [];
-  if (specKit && fs.existsSync(spec)) {
-    const item = planFile(spec, path.join(codexHome, "AGENTS.md"), "spec-kit", output);
-    if (item) changes.push(item);
-  }
+  const file = path.join(codexHome, "AGENTS.md");
+  let instructions = specKit && fs.existsSync(spec) ? planFile(spec, file, "spec-kit", output) : null;
+  if (memory) instructions = planUserMemory(repositoryRoot, file, output, instructions);
+  if (instructions) changes.push(instructions);
   const manifest = path.join(codexHome, ROLES_MANIFEST);
   if (roles) {
     changes.push(...planRoles(roleDir, codexHome, manifest, output, roleNames, unverified));

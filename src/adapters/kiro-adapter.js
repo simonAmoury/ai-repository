@@ -7,6 +7,10 @@ const { projectRulesContent, renderInlineRules } = require("../core/inline-rules
 const { installProjectSupportFiles } = require("../core/project-support");
 
 class KiroAdapter extends AgentAdapter {
+  userMemoryFile() {
+    return path.join(this.homeDir, ".kiro/steering/ai-repository-memory.md");
+  }
+
   skillsDirectory() {
     return path.join(this.homeDir, ".kiro", "skills");
   }

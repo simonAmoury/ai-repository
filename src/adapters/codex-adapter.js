@@ -40,7 +40,7 @@ class CodexAdapter extends AgentAdapter {
 
   syncChanges(scope) {
     if (!scope.skills) return this.syncUserConfig(scope);
-    if (!scope.roles && !scope.specKit) return super.syncChanges(scope);
+    if (!scope.roles && !scope.specKit && !scope.memory) return super.syncChanges(scope);
     return withLock(path.join(this.codexHome, ROLES_MANIFEST), () => {
       const files = planCodexUserConfig(this.repository.root, this.codexHome, this.output, scope);
       const options = { names: scope.skillNames, files };

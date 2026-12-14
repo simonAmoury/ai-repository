@@ -2,6 +2,8 @@
 
 const fs = require("fs");
 const path = require("path");
+const { applyChanges } = require("../core/files");
+const { planUserMemory } = require("../core/user-memory");
 const { installSkills } = require("../core/skill-installer");
 const { applyJsonMcpServers, applyTomlMcpServers } = require("../core/user-mcp");
 
@@ -71,11 +73,16 @@ class AgentAdapter {
   }
 
   installSkills() {
-    return this.syncChanges({ skills: true });
+    return this.syncChanges({ skills: true, memory: true });
   }
 
-  syncChanges({ skills, skillNames }) {
-    if (skills) return this.installSkillFiles({ names: skillNames });
+  syncChanges({ skills, skillNames, memory }, files = []) {
+    if (memory) {
+      const plan = planUserMemory(this.repository.root, this.userMemoryFile(), this.output);
+      if (plan) files = [...files, plan];
+    }
+    if (skills) return this.installSkillFiles({ names: skillNames, files });
+    return applyChanges(files);
   }
 
   installProject() {

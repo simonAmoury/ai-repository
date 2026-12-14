@@ -41,6 +41,10 @@ function planHooks(file, body) {
 }
 
 class ClaudeAdapter extends AgentAdapter {
+  userMemoryFile() {
+    return path.join(this.homeDir, ".claude/CLAUDE.md");
+  }
+
   skillsDirectory() {
     return path.join(this.homeDir, ".claude", "skills");
   }
@@ -59,18 +63,17 @@ class ClaudeAdapter extends AgentAdapter {
   }
 
   installSkills() {
-    return this.syncChanges({ skills: true, settings: true });
+    return this.syncChanges({ skills: true, settings: true, memory: true });
   }
 
   syncChanges(scope) {
-    if (!scope.skills) return this.syncUserSettings();
     if (!scope.settings) return super.syncChanges(scope);
     const desired = this.repository.claudeUserSettings();
     if (!Object.keys(desired).length) return super.syncChanges(scope);
     const file = this.userSettingsFile();
     return withLock(file, () => {
       const { changes, result } = planUserSettings(file, desired);
-      const installed = this.installSkillFiles({ names: scope.skillNames, files: changes });
+      const installed = super.syncChanges(scope, changes);
       this.logSettings(result);
       return installed;
     });

@@ -40,11 +40,12 @@ test("真实 Codex 发现用户角色、共享技能和完整项目规则，诊�
   };
   run(0, "codex", "skills");
   run(0, "codex", "mcp");
+  assert.ok(prompt().includes("ai-repository:memory-sync:begin"));
   run(0, "codex", "install", dir);
   run(0, "doctor", "codex", dir);
   const text = prompt();
   const repository = new RepositoryConfig(repo);
-  const markers = ["VERIFY_PROJECT_RULE", "MySQL SQL Guard", "ai-repository:end", "GitHub Spec Kit",
+  const markers = ["VERIFY_PROJECT_RULE", "MySQL SQL Guard", "ai-repository:end", "GitHub Spec Kit", "ai-repository:memory-sync:begin",
     ...repository.skills().map((item) => item.name), ...SPEC_KIT];
   for (const marker of markers) assert.ok(text.includes(marker), `提示词缺失 ${marker}`);
   for (const name of fs.readdirSync(path.join(repo, "personal/codex/agents")).filter((n) => n.endsWith(".toml"))) {

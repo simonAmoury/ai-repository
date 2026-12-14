@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
 const { mergeUserSettings, readSettings } = require("./claude-user-settings");
+const { MEMORY_RULE, planUserMemory } = require("./user-memory");
 const { planCodexUserConfig } = require("./codex-user-config");
 const { statIfPresent } = require("./files");
 const { gitHooksStatus } = require("./git-hooks");
@@ -63,14 +64,16 @@ function checkCodex(adapter, report) {
     .map(({ file }) => path.basename(file, ".toml"));
   report.info(`Codex 托管角色 ${names.length} 个（${names.join(", ")}）`);
   const spec = path.join(root, "personal", "codex", "spec-kit.md");
-  if (!fs.existsSync(spec)) return;
   const override = path.join(adapter.codexHome, "AGENTS.override.md");
   if (fs.statSync(override, { throwIfNoEntry: false })?.isFile()) {
     const body = fs.readFileSync(override, "utf8").replace(/\r\n/g, "\n").trim();
-    if (body && !body.includes(fs.readFileSync(spec, "utf8").replace(/\r\n/g, "\n").trim())) {
-      report.warn(`${override} 优先于用户 AGENTS.md，请核对该文件是否包含 Spec Kit 约定`);
+    for (const [file, label] of [[spec, "Spec Kit 约定"], [path.join(root, MEMORY_RULE), "长期记忆规则"]]) {
+      if (body && fs.existsSync(file) && !body.includes(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim())) {
+        report.warn(override + " 优先于用户 AGENTS.md，请核对该文件是否包含 " + label);
+      }
     }
   }
+  if (!fs.existsSync(spec)) return;
   const { missing, custom } = specKitStatus(adapter.skillsDirectory());
   if (missing.length || custom.length || !available("specify")) {
     if (missing.length) report.error(`Spec Kit 缺少 ${missing.join(", ")}`);
@@ -144,6 +147,10 @@ function doctor({ adapters, repositoryRoot, agent, project, output = console }) 
     const adapter = adapters[name];
     check(() => checkSkills(adapter, name, report));
     if (name === "codex") check(() => checkCodex(adapter, report));
+    if (name !== "codex") check(() => {
+      const plan = planUserMemory(repositoryRoot, adapter.userMemoryFile(), report);
+      if (plan && plan.expected !== plan.content) report.error("长期记忆规则待同步，请执行 " + name + " skills");
+    });
     if (name === "claude") check(() => {
       const current = readSettings(adapter.userSettingsFile());
       if (!isDeepStrictEqual(current, mergeUserSettings(current, adapter.repository.claudeUserSettings()))) {

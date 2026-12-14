@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { git } = require("./git-command");
+const { MEMORY_RULE } = require("./user-memory");
 
 const GIT_HOOKS = new Set([
   "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit",
@@ -43,6 +44,7 @@ function installGitHooks(repositoryRoot) {
 }
 
 const WATCHED = [
+  MEMORY_RULE,
   "company/skills", "personal/skills", "personal/codex/agents", "personal/codex/spec-kit.md",
   "personal/claude/user-settings.json", "company/claude/user-settings.json",
 ];
@@ -65,6 +67,7 @@ function unit(file) {
   if (skill) return "skill:" + skill[1];
   const role = /^personal\/codex\/agents\/([^/]+)\.toml$/.exec(file);
   if (role) return "role:" + role[1];
+  if (file === MEMORY_RULE) return "memory";
   if (file === "personal/codex/spec-kit.md") return "spec-kit";
   if (file.endsWith("/claude/user-settings.json")) return "claude-settings";
 }
@@ -86,22 +89,23 @@ function selectedChanges(repositoryRoot, changed, output) {
     } else if (item.startsWith("skill:")) skillNames.add(item.slice(6));
     else if (item.startsWith("role:")) roleNames.add(item.slice(5));
   }
-  return { skillNames, roleNames, specKit: pending.has("spec-kit"), settings: pending.has("claude-settings") };
+  return { skillNames, roleNames, memory: pending.has("memory"), specKit: pending.has("spec-kit"), settings: pending.has("claude-settings") };
 }
 
 function syncChangedFiles(repositoryRoot, changed, adapters, output) {
   if (!changed.length) return;
   const { belongsToRepository } = require("./skill-installer");
-  const { skillNames, roleNames, specKit, settings } = selectedChanges(repositoryRoot, changed, output);
+  const { skillNames, roleNames, memory, specKit, settings } = selectedChanges(repositoryRoot, changed, output);
   const errors = [];
   for (const [name, adapter] of Object.entries(adapters)) {
     const scope = {
+      memory,
       skills: skillNames.size > 0, skillNames,
       roles: name === "codex" && roleNames.size > 0, roleNames,
       specKit: name === "codex" && specKit,
       settings: name === "claude" && settings,
     };
-    if (!scope.skills && !scope.roles && !scope.specKit && !scope.settings) continue;
+    if (!scope.memory && !scope.skills && !scope.roles && !scope.specKit && !scope.settings) continue;
     try {
       if (!belongsToRepository(adapter.skillsDirectory(), repositoryRoot, adapter.codexHome)) continue;
       output.log(`[ai-repository] 同步已接入的 ${name}，涉及 ${changed.length} 个路径`);

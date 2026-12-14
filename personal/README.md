@@ -8,6 +8,7 @@
 | [codex/spec-kit.md](codex/spec-kit.md) | 用户级 Spec Kit 约定 |
 | [claude/user-settings.json](claude/user-settings.json) | Claude 用户设置的托管键 |
 | [mcp/settings.template.json](mcp/settings.template.json) | 个人 MCP 初始化模板，实际配置只留在本机 |
+| [memory-sync.md](rules/steering/memory-sync.md) | 三端用户级长期记忆规则，随 skills 同步 |
 | [rules/steering](rules/steering/) | 常用规范与按需加载的参考指引 |
 | [rules/hooks](rules/hooks/) | 使用 SQL 前后的行为约定和白名单模板 |
 | [skills](skills/) | 三端共享技能 |
