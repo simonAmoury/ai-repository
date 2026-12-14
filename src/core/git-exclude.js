@@ -33,7 +33,7 @@ function addLocalIgnores(projectDir, patterns, projectChanges = []) {
   const root = git(projectDir, ["rev-parse", "--show-toplevel"]);
   const prefix = path.relative(root, projectDir).split(path.sep).join("/");
   const escaped = prefix.replace(/[*?[\]\\]/g, (char) => "\\" + char);
-  const scoped = prefix ? patterns.map((pattern) => "/" + escaped + "/" + pattern) : patterns;
+  const scoped = prefix ? patterns.map((pattern) => "/" + escaped + "/" + pattern.replace(/^\//, "")) : patterns;
   return withLock(excludeFile, () => {
     const expected = readTextIfPresent(excludeFile);
     const existing = expected ?? "";

@@ -202,7 +202,7 @@ stage_project() {
     ' "$TEMP_DIR/ignored" "$TEMP_DIR/vercel" "$TEMP_DIR/candidates" > "$TEMP_DIR/allowed"
     while IFS= read -r -d '' name; do
         case "/$name" in
-            */.git/*|*/.git|*/node_modules/*|*/.vercel/*|*/.env|*/.env.*|*/.ai-repository-local/*|*/sql-guard.json|*/logs/sql-audit.log) continue ;;
+            */.git/*|*/.git|*/node_modules/*|*/.vercel/*|*/.env|*/.env.*|*/.ai-repository-local/*|*/.agent-artifacts/*|*/sql-guard.json|*/logs/sql-audit.log) continue ;;
         esac
         [[ -f "$project/$name" && ! -L "$project/$name" ]] || continue
         printf '%s\0' "$name"

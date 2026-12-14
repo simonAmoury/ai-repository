@@ -132,7 +132,8 @@ test("Git 子目录中的审计日志仅在目标项目被排除，路径中的�
   const adapter = new CodexAdapter({ repository, homeDir: home, output });
   adapter.installProject(dir);
   adapter.installProject(dir);
-  for (const name of ["sql-guard.json", "logs/sql-audit.log"]) {
+  for (const name of ["sql-guard.json", "logs/sql-audit.log", ".agent-artifacts/test/run/qa/result.json",
+    ".agent-artifacts/docs/run/product/plan.md"]) {
     const match = git("check-ignore", sub + "/" + name, "packages/a v/" + name, "packages/sibling/" + name);
     assert.equal(match, sub + "/" + name);
   }

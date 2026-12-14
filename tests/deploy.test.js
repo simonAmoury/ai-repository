@@ -68,6 +68,7 @@ test("Codex 部署入口在隔离目录打包，遵循两种忽略文件，保�
   write(path.join(project, ".vercelignore"), "excluded/\nfile.secret\n!a.private\n");
   for (const name of ["src/nested/secret.txt", "blocked/test", "a.private", "excluded/test", "file.secret",
     ".vercel/project.json", ".env", "src/.env.local", "logs/sql-audit.log", "node_modules/dep/file",
+    ".agent-artifacts/test/secret.json", ".agent-artifacts/docs/private.md",
     "file with spaces", "src/public.txt", ".hidden"]) write(path.join(project, name), "fixture");
   execFileSync("git", ["init", "-q", project]);
   execFileSync("git", ["-C", project, "add", "-f", "blocked/test"]);

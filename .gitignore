@@ -16,6 +16,7 @@ Thumbs.db
 
 # Local state
 /.ai-repository-local/
+/.agent-artifacts/
 
 # Archives (skill 内的 Archive.zip 除外)
 *.zip

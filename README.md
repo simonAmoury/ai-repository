@@ -64,6 +64,44 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 
 前端按目标项目的框架版本和锁文件工作，后端按实际 Mapper、构建工具与事务边界验证。QA 保留 gmee-scm 主测试库与 Qianyi 测试库的只读核对约定。
 
+### 如何选择研发模式
+
+在已加载项目规则的会话中直接描述需求。主 Agent 先判断流程，再选择角色。明确指定模式时以你的选择为准。
+
+| 日常说法 | 处理方式 |
+|---|---|
+| 修改订单列表空状态文案 | 轻量模式，主 Agent 直接修改和验证 |
+| 按现有接口给订单列表增加多选筛选 | 标准模式，按需调度角色 |
+| 新建跨系统对账模块，支持差异处理和撤销 | 先说明风险，等你选择 Spec 或标准模式再动手 |
+| 标准模式处理对账需求，只用 backend 和 qa | 直接按指定流程和角色执行 |
+| Spec 模式，先澄清需求，暂不编码 | 直接进入指定阶段，无需再次确认 |
+| 继续上次的对账 Spec | 核对已有规格、任务与代码，接着未完成的步骤做 |
+
+复杂度取决于改动影响。解释库存字段通常走轻量模式，修改跨仓扣减规则则先询问。等待选择时只做必要的只读核对。拒绝 Spec 后按标准模式继续，仍验证高风险路径。已有 `.specify/` 不会让所有新任务自动进入 Spec。
+
+### 多角色协作与本地产物
+
+[协作规则](personal/rules/steering/agent-workflow.md) 随项目安装分发。加载后直接描述需求即可。手动指定优先，其次判断是否为简单任务，其余任务由主 Agent 自动选择最少的专业角色。仅主 Agent 调度，名额不足时分批执行。客户端或会话限制委派时，主 Agent 说明缺口和实际验证范围。
+
+| 你可以这样说 | 预期分工 |
+|---|---|
+| 解释订单状态枚举 | 主 Agent 直接回答 |
+| 标准模式修复重复扣款并验证 | backend 修复，qa 复测，reviewer 独立复核 |
+| 新增订单批量审核页面及接口 | backend 和 frontend 对齐契约，qa 验收，按需追加其他角色 |
+| 只用 reviewer 审查这个改动 | 只调用 reviewer |
+| 自动安排，再加 ops 核对回滚方案 | 在自动选择基础上加入 ops |
+| 本次不用子 Agent | 主 Agent 独立完成 |
+
+例如订单批量审核任务使用同一个任务名，按需生成以下本地文件。
+
+```text
+.agent-artifacts/
+├── test/order-review/qa/          # 临时脚本、样例数据、截图、测试报告
+└── docs/order-review/reviewer/    # 审查记录，其他角色各用自己的子目录
+```
+
+已有 Codex 项目先运行 `node scripts/ai-config.js codex skills` 刷新角色，再运行 `node scripts/ai-config.js codex install <项目目录>` 更新项目规则。三端 install 都会将产物目录加入 Git 本地排除，子项目仅排除自身目录。仅在写入时创建目录。可在目标项目运行 `git check-ignore -v .agent-artifacts/test/check.txt .agent-artifacts/docs/check.md` 核对两条路径。已跟踪文件不受忽略规则影响，安装不会搬迁或删除旧文件。正式回归测试、交付文档和 Spec Kit 规格保留原路径。
+
 - `codex skills` 将六个角色同步到 `~/.codex/agents/`，把 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。先检查全部角色的 TOML、名称和必填字段。首次接管内容一致的旧文件，已有同名自定义内容会保留并提示。`.ai-repository-roles.json` 记录上次安装的角色摘要。最后一个角色下架、源目录消失时也会核对清单，只删除内容完全匹配的托管文件。若清单丢失，先用 `doctor codex` 查看差异。重跑 `codex skills` 可恢复与源文件一致的记录。无法确认归属的托管文件保留原文并提示人工核对。
 - 九个 `speckit-*` 技能缺失时，脚本在临时目录调用本机 `specify init project --integration codex --script ps --non-interactive --ignore-agent-tools`，检查生成结果后补齐缺失目录。保留同名目录和用户修改。缺少 CLI 时照常安装其他内容，安装 CLI 后重跑 `codex skills` 并用 `doctor codex` 检查。
 - 仅在目标项目首次执行具体 Spec Kit 功能工作流且缺少 `.specify` 时，按用户约定在该项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用现有配置，普通咨询无需初始化。需要 CLI 分派工作流时使用项目级 Codex 集成。
