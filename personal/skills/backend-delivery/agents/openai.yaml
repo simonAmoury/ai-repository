@@ -1,0 +1,4 @@
+interface:
+  display_name: "后端交付"
+  short_description: "按变更风险核对接口契约、查询口径、事务与兼容性，交付验证证据"
+  default_prompt: "使用 $backend-delivery 核对本次变更的调用方、数据边界和回归样例。"
