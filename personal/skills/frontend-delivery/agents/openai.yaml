@@ -1,0 +1,4 @@
+interface:
+  display_name: "前端交付"
+  short_description: "按页面交互与接口风险选择实现和验证步骤，核对旧行为并交接证据"
+  default_prompt: "使用 $frontend-delivery 梳理这次页面操作、接口契约与回归范围，按授权完成并说明实际验证结果。"
