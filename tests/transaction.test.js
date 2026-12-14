@@ -155,3 +155,66 @@ test("子目录的上级 Git 工作树损坏时不将其当作普通目录发布
     assert.deepEqual(fs.readdirSync(dir), []);
   }
 });
+
+for (const [client, Adapter, entry] of [
+  ["kiro", KiroAdapter, "steering/spec-kit.md"], ["claude", ClaudeAdapter, "CLAUDE.md"],
+]) {
+  test(client + " 角色、约定、官方技能及附带文件共用回退，失败后可重试并保留本地修改", (t) => {
+    const { home, repo } = fixture(t);
+    const dir = path.join(home, "." + client);
+    const skills = path.join(dir, "skills");
+    const manifest = path.join(skills, MANIFEST);
+    const settings = path.join(dir, "settings.json");
+    const user = path.join(dir, entry);
+    const native = path.join(dir, "agents", client === "kiro" ? "qa.json" : "qa.md");
+    const prompts = path.join(dir, "prompts");
+    let calls = 0;
+    const runSpecify = (cmd, args, { cwd }) => {
+      calls++;
+      assert.equal(cmd, "specify");
+      assert.equal(args[args.indexOf("--integration") + 1], client === "kiro" ? "kiro-cli" : "claude");
+      for (const name of SPEC_KIT) {
+        if (client === "kiro") {
+          const file = name.replace("speckit-", "speckit.") + ".md";
+          write(path.join(cwd, "project/.kiro/prompts", file), "---\ndescription: example\n---\n\nRun " + name);
+        } else {
+          write(path.join(cwd, "project/.claude/skills", name, "SKILL.md"), "---\nname: " + name + "\n---\ncontent");
+        }
+      }
+      return { status: 0 };
+    };
+    const adapter = new Adapter({ repository: new RepositoryConfig(repo), homeDir: home, output, runSpecify });
+    adapter.installSkills();
+    const before = read(manifest);
+    write(user, "manual\n");
+    write(settings, '{"env":{"LOCAL":"custom"}}');
+    if (client === "kiro") write(path.join(prompts, "speckit.plan.md"), "local prompt");
+    write(path.join(repo, "personal/agents/qa.toml"), role("sample"));
+    write(path.join(repo, "personal/spec-kit.md"), "## GitHub Spec Kit\n\n{{client}} skills");
+    write(path.join(repo, "personal/claude/user-settings.json"), '{"env":{"NEW":"new"}}');
+    write(path.join(repo, "personal/skills/demo/SKILL.md"), "demo");
+    const mock = failRename(t, manifest);
+    assert.throws(() => adapter.installSkills(), /simulated failure/);
+    assert.equal(read(manifest), before);
+    assert.equal(read(user), "manual\n");
+    assert.equal(read(settings), '{"env":{"LOCAL":"custom"}}');
+    assert.ok(!fs.existsSync(native));
+    assert.ok(!fs.existsSync(path.join(dir, ".ai-repository-roles.json")));
+    assert.deepEqual(fs.readdirSync(skills), [MANIFEST]);
+    if (client === "kiro") assert.deepEqual(fs.readdirSync(prompts), ["speckit.plan.md"]);
+    mock.mock.restore();
+    adapter.installSkills();
+    adapter.installSkills();
+    assert.equal(calls, 2);
+    assert.match(read(native), /sample/);
+    assert.match(read(user), /^manual\n/);
+    for (const name of SPEC_KIT) assert.ok(read(path.join(skills, name, "SKILL.md")).includes(name));
+    if (client === "kiro") {
+      assert.equal(fs.readdirSync(prompts).length, 9);
+      assert.equal(read(path.join(prompts, "speckit.plan.md")), "local prompt");
+      assert.match(read(path.join(skills, "speckit-plan/SKILL.md")), /Run speckit-plan/);
+    } else {
+      assert.deepEqual(JSON.parse(read(settings)).env, { LOCAL: "custom", NEW: "new" });
+    }
+  });
+}

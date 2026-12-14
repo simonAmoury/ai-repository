@@ -138,3 +138,16 @@ test("Git 子目录中的审计日志仅在目标项目被排除，路径中的�
   }
   assert.ok(!fs.existsSync(path.join(project, ".gitignore")));
 });
+
+test("Claude 在项目外的规则内联到入口，项目内的源保留动态导入", (t) => {
+  const { repo, project, home } = fixture(t);
+  const rule = "personal/rules/steering/language.md";
+  write(path.join(repo, rule), "EXTERNAL_RULE_VISIBLE");
+  const adapter = new ClaudeAdapter({ repository: new RepositoryConfig(repo), homeDir: home, output });
+  adapter.installProject(project);
+  assert.match(read(path.join(project, "CLAUDE.md")), /EXTERNAL_RULE_VISIBLE/);
+  adapter.installProject(repo);
+  const internal = read(path.join(repo, "CLAUDE.md"));
+  assert.ok(internal.includes("@./" + rule));
+  assert.doesNotMatch(internal, /EXTERNAL_RULE_VISIBLE/);
+});

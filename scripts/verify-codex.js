@@ -6,29 +6,18 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
-const { fixture, read, repositoryRoot, runCli, write } = require("../tests/helpers");
+const { clientFixture, read, write } = require("../tests/helpers");
 const { parseToml } = require("../src/core/mcp-toml");
 const { SPEC_KIT } = require("../src/core/spec-kit");
 const { RepositoryConfig } = require("../src/core/repository-config");
 
 test("真实 Codex 发现用户角色、共享技能和完整项目规则，诊断与实际读取结果一致", (t) => {
-  const { root, repo, home, project } = fixture(t);
+  const { repo, home, project, env, run } = clientFixture(t);
   const dir = path.join(project, "app");
   const codex = path.join(home, ".codex");
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: codex, AI_CONFIG_HOME: home,
-    GIT_CONFIG_GLOBAL: path.join(root, "global.gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
-  for (const sub of ["personal/codex", "personal/skills", "company/skills", "personal/rules", "company/rules"]) {
-    fs.cpSync(path.join(repositoryRoot, sub), path.join(repo, sub), { recursive: true });
-  }
   execFileSync("git", ["init", "-q", project], { env });
   write(path.join(dir, "AGENTS.md"), "# VERIFY_PROJECT_RULE\n");
   write(path.join(dir, "sql-guard.json"), '{"allowedDatabases":["fixture"],"allowedOperations":["SELECT"]}');
-  write(path.join(repo, "company/mcp/settings.json"), '{"mcpServers":{}}');
-  const run = (expected, ...args) => {
-    const result = runCli(repo, home, args, env);
-    assert.equal(result.status, expected, result.stderr);
-    return result;
-  };
   const prompt = () => {
     const win = process.platform === "win32";
     const result = spawnSync(win ? "cmd.exe" : "codex",
@@ -47,8 +36,8 @@ test("真实 Codex 发现用户角色、共享技能和完整项目规则，诊�
   const markers = ["VERIFY_PROJECT_RULE", "MySQL SQL Guard", "ai-repository:end", "GitHub Spec Kit",
     ...repository.skills().map((item) => item.name), ...SPEC_KIT];
   for (const marker of markers) assert.ok(text.includes(marker), `提示词缺失 ${marker}`);
-  for (const name of fs.readdirSync(path.join(repo, "personal/codex/agents")).filter((n) => n.endsWith(".toml"))) {
-    const role = parseToml(read(path.join(repo, "personal/codex/agents", name)));
+  for (const name of fs.readdirSync(path.join(repo, "personal/agents")).filter((n) => n.endsWith(".toml"))) {
+    const role = parseToml(read(path.join(repo, "personal/agents", name)));
     assert.ok(text.includes(role.description), `未发现角色 ${name}`);
   }
   assert.ok(!fs.existsSync(path.join(dir, ".specify")));

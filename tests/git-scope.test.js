@@ -175,3 +175,58 @@ test("清单丢失且源已变更或已删除时不覆盖本机托管区，诊�
   assert.equal(cli("doctor", "codex").status, 1);
   assert.equal(fs.existsSync(manifest), false);
 });
+
+test("从旧目录迁移到共享源后，三端随真实提交、分支切换和合并只更新干净的角色和约定", (t) => {
+  const { repo, root, role, source, git, succeed } = setup(t);
+  const home = path.join(root, "home");
+  const targets = [
+    [".codex/agents/qa.toml", ".codex/AGENTS.md", ".agents/skills"],
+    [".claude/agents/qa.md", ".claude/CLAUDE.md", ".claude/skills"],
+    [".kiro/agents/qa.json", ".kiro/steering/spec-kit.md", ".kiro/skills"],
+  ];
+  role("qa", "original");
+  role("ops", "stable");
+  git("add", "--all");
+  git("commit", "-m", "legacy");
+  const main = git("branch", "--show-current");
+  succeed("all", "skills");
+  succeed("hooks", "install");
+  git("switch", "-c", "shared");
+  git("mv", "personal/codex/agents", "personal/agents");
+  const dir = path.join(repo, "personal/agents");
+  const qa = path.join(dir, "qa.toml");
+  write(qa, read(qa).replace("original", "shared-version"));
+  const spec = path.join(repo, "personal/spec-kit.md");
+  write(spec, "## GitHub Spec Kit\n\nSAMPLE {{client}} skills");
+  git("add", "--", qa, spec);
+  git("commit", "-m", "move shared sources");
+  const verify = (pattern) => {
+    for (const [target, , skills] of targets) {
+      assert.match(read(path.join(home, target)), pattern);
+      assert.ok(!fs.existsSync(path.join(home, skills, "speckit-plan")));
+    }
+  };
+  verify(/shared-version/);
+  for (const [, instructions] of targets) {
+    const client = instructions.split("/")[0].slice(1);
+    assert.ok(read(path.join(home, instructions)).includes("SAMPLE " + client + " skills"));
+  }
+  git("switch", main);
+  assert.ok(fs.existsSync(source("qa")));
+  verify(/original/);
+  git("merge", "--ff-only", "shared");
+  verify(/shared-version/);
+  const ops = path.join(dir, "ops.toml");
+  write(qa, read(qa).replace("shared-version", "partial"));
+  write(ops, read(ops).replace("stable", "next-version"));
+  git("add", "--", qa, ops);
+  write(qa, read(qa).replace("partial", "local-draft"));
+  git("commit", "-m", "partial staging");
+  verify(/shared-version/);
+  for (const [target] of targets) {
+    assert.match(read(path.join(home, target.replace("qa.", "ops."))), /next-version/);
+  }
+  for (const name of [".claude.json", ".codex/config.toml", ".kiro/settings/mcp.json", ".kiro/prompts"]) {
+    assert.ok(!fs.existsSync(path.join(home, name)));
+  }
+});

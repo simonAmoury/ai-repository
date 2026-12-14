@@ -13,7 +13,10 @@ function usage() {
   console.log(`AI 配置手动接入脚本
 
 用法:
-  node scripts/ai-config.js doctor [codex|claude|kiro] [项目目录]
+  node scripts/ai-config.js doctor [codex|claude|kiro|all] [项目目录]
+  node scripts/ai-config.js all skills
+  node scripts/ai-config.js all install [项目目录]
+  node scripts/ai-config.js all mcp
   node scripts/ai-config.js mcp init
   node scripts/ai-config.js claude skills
   node scripts/ai-config.js claude mcp
@@ -30,9 +33,8 @@ function usage() {
 
 说明:
   - doctor 只读检查已登记的客户端、角色、MCP 和可选项目规则，不建立数据库连接
-  - Claude Skills 安装到用户级 ~/.claude/skills
-  - codex skills 安装用户级 Skills，并将角色提示词与 Spec Kit 约定同步到 Codex 用户目录
-  - Kiro Skills 安装到用户级 ~/.kiro/skills
+  - skills 分发共享技能、专业角色和 Spec Kit，Claude 同时合并用户设置
+  - all 对已支持的所有客户端逐个执行，任一端失败返回非零。MCP 由单独的 mcp 命令同步
   - mcp init 仅初始化缺失的 settings.json，模板不能直接同步
   - mcp 将 MCP 写入用户级配置（Claude ~/.claude.json、Codex ~/.codex/config.toml、Kiro ~/.kiro/settings/mcp.json），只覆盖仓库声明的同名 Server
   - install 不再生成项目级 MCP；只更新脚本托管区，不覆盖项目手写规则和已有安全配置
@@ -53,10 +55,11 @@ function main(argv) {
   const repositoryRoot = path.resolve(__dirname, "..");
   const repository = new RepositoryConfig(repositoryRoot);
   const homeDir = process.env.AI_CONFIG_HOME || os.homedir();
+  const profiles = process.env.AI_CONFIG_HOME ? {} : process.env;
   const adapters = {
-    claude: new ClaudeAdapter({ repository, homeDir }),
-    codex: new CodexAdapter({ repository, homeDir, codexHome: process.env.AI_CONFIG_HOME ? undefined : process.env.CODEX_HOME }),
-    kiro: new KiroAdapter({ repository, homeDir }),
+    claude: new ClaudeAdapter({ repository, homeDir, configDir: profiles.CLAUDE_CONFIG_DIR }),
+    codex: new CodexAdapter({ repository, homeDir, codexHome: profiles.CODEX_HOME }),
+    kiro: new KiroAdapter({ repository, homeDir, configDir: profiles.KIRO_HOME }),
   };
 
   const result = dispatchInvocation({ agentName, action, args, adapters, repositoryRoot });

@@ -6,13 +6,24 @@ const { AgentAdapter } = require("./agent-adapter");
 const { projectRulesContent, renderInlineRules } = require("../core/inline-rules");
 const { installProjectSupportFiles } = require("../core/project-support");
 
+// 与 Kiro CLI V3 一致，主目录、主目录的上级、卷根目录和相对路径均使用默认配置。
+function kiroConfigDir(home, dir) {
+  if (!dir || !path.isAbsolute(dir)) return;
+  const candidate = path.resolve(dir);
+  if (candidate === path.parse(candidate).root) return;
+  const fromCandidate = path.relative(candidate, home);
+  if (path.isAbsolute(fromCandidate) || fromCandidate === ".." || fromCandidate.startsWith(".." + path.sep)) {
+    return candidate;
+  }
+}
+
 class KiroAdapter extends AgentAdapter {
-  skillsDirectory() {
-    return path.join(this.homeDir, ".kiro", "skills");
+  constructor(options) {
+    super({ ...options, configDir: kiroConfigDir(options.homeDir, options.configDir) }, "kiro");
   }
 
   userMcpFile() {
-    return path.join(this.homeDir, ".kiro", "settings", "mcp.json");
+    return path.join(this.userDir, "settings", "mcp.json");
   }
 
   // Kiro 的 skill 扫描是 readdir(withFileTypes) + isDirectory() 过滤，

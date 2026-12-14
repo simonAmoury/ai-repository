@@ -19,18 +19,18 @@ code_anchors:
   - path: src/adapters/agent-adapter.js
     symbol: syncUserMcpAt
   - path: src/core/cli-runner.js
-    symbol: dispatchAgent
+    symbol: dispatchInvocation
 ---
 
 ## 核心业务逻辑
 
-MCP 统一为用户级，所有项目共用；`install` 不再生成任何项目级 MCP 文件。新增 `claude|codex|kiro mcp` 命令写入用户级配置：Claude `~/.claude.json` 根级 `mcpServers`，Codex `~/.codex/config.toml` 托管区，Kiro `~/.kiro/settings/mcp.json`。原 `claude mcp-sync`、`McpProjectRegistry`（`.ai-repository-local/mcp-projects.json`）与 `localStateDir` 参数已删除；`.gitignore` 中的 `.ai-repository-local/` 规则保留，防止残留文件误提交。
+MCP 统一为用户级，所有项目共用。`claude mcp`、`codex mcp`、`kiro mcp` 分别写入用户目录，`all mcp` 逐端处理，保留各端已有的无关连接。某端失败时其余端仍会执行，命令返回非零。`install` 不生成项目级 MCP 文件。旧版 `claude mcp-sync` 和项目登记表已移除，`.ai-repository-local/` 继续由 Git 忽略。
 
 ## 核心代码设计
 
 `mcp init` 只补齐缺失的真实设置。个人模板提供 fastctx，公司模板提供 codegraph、mysql、mysql_qianyi。同步命令按需读取真实设置，校验结构、字段类型及占位符，支持 UTF-8 BOM。两层同名时公司优先。仅有一层时保留其他托管连接，两层齐全时按合并结果刷新 Codex 托管区。
 
-Claude 与 Kiro 的 JSON 按名称合并，保留其他键和另加的连接。Codex 使用 TOML 解析器对比写入前后配置，保留手写同名连接及表外设置，纯排版差异跳过写入。写入前检查最终 TOML 的传输类型和字段类型，包含手写与保留的连接。命令传输不能混入 HTTP 请求头，URL 传输不能混入本地进程参数。缺少仓库 MCP 文件时，doctor 仍会只读核对已有 Codex 连接。用户 MCP、角色与用户约定共用 CODEX_HOME。脚本使用同目录临时文件和同步锁，发布前复核用户文件是否已被修改。
+Claude 与 Kiro 的 JSON 按名称合并，保留其他键和另加的连接。Codex 使用 TOML 解析器对比写入前后配置，保留手写同名连接及表外设置，纯排版差异跳过写入。写入前检查最终 TOML 的传输类型和字段类型，包含手写与保留的连接。命令传输不能混入 HTTP 请求头，URL 传输不能混入本地进程参数。缺少仓库 MCP 文件时，doctor 仍会只读检查 Codex 连接、Claude 与 Kiro 的 JSON 及 mcpServers 结构。默认位置分别是 `~/.codex/config.toml`、`~/.claude.json` 和 `~/.kiro/settings/mcp.json`。支持 CODEX_HOME、CLAUDE_CONFIG_DIR、KIRO_HOME，设置 CLAUDE_CONFIG_DIR 后 `.claude.json` 也在该目录内。测试设置 AI_CONFIG_HOME 后忽略各端外部目录。脚本使用同目录临时文件和同步锁，发布前复核用户文件是否已被修改。
 
 ## 踩过的坑 / 反复纠错点
 

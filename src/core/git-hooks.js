@@ -43,7 +43,8 @@ function installGitHooks(repositoryRoot) {
 }
 
 const WATCHED = [
-  "company/skills", "personal/skills", "personal/codex/agents", "personal/codex/spec-kit.md",
+  "company/skills", "personal/skills", "personal/agents", "personal/spec-kit.md",
+  "personal/codex/agents", "personal/codex/spec-kit.md",
   "personal/claude/user-settings.json", "company/claude/user-settings.json",
 ];
 
@@ -63,9 +64,9 @@ function changedSkillFiles(repositoryRoot, before, after) {
 function unit(file) {
   const skill = /^(?:personal|company)\/skills\/([^/]+)\//.exec(file);
   if (skill) return "skill:" + skill[1];
-  const role = /^personal\/codex\/agents\/([^/]+)\.toml$/.exec(file);
+  const role = /^personal\/(?:codex\/)?agents\/([^/]+)\.toml$/.exec(file);
   if (role) return "role:" + role[1];
-  if (file === "personal/codex/spec-kit.md") return "spec-kit";
+  if (file === "personal/spec-kit.md" || file === "personal/codex/spec-kit.md") return "spec-kit";
   if (file.endsWith("/claude/user-settings.json")) return "claude-settings";
 }
 
@@ -97,8 +98,8 @@ function syncChangedFiles(repositoryRoot, changed, adapters, output) {
   for (const [name, adapter] of Object.entries(adapters)) {
     const scope = {
       skills: skillNames.size > 0, skillNames,
-      roles: name === "codex" && roleNames.size > 0, roleNames,
-      specKit: name === "codex" && specKit,
+      roles: roleNames.size > 0, roleNames,
+      specKit,
       settings: name === "claude" && settings,
     };
     if (!scope.skills && !scope.roles && !scope.specKit && !scope.settings) continue;

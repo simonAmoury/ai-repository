@@ -4,14 +4,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
 const { mergeUserSettings, readSettings } = require("./claude-user-settings");
-const { planCodexUserConfig } = require("./codex-user-config");
+const { CLIENTS, specKitInstructions } = require("./client-profiles");
 const { statIfPresent } = require("./files");
 const { gitHooksStatus } = require("./git-hooks");
 const { checkProjectDocuments } = require("./codex-documents");
 const { parseServers, validateCodexServers } = require("./mcp-toml");
 const { checkSqlGuard } = require("./project-support");
 const { belongsToRepository, managedState, MANIFEST, readManifest, treeHash } = require("./skill-installer");
-const { SPEC_KIT_HELP, specKitStatus } = require("./spec-kit");
+const { specKitHelp, specKitStatus } = require("./spec-kit");
 const { planJsonMcp, planTomlMcp } = require("./user-mcp");
 
 // 仅查找可执行文件，不启动任何 MCP、不访问网络、不回显命令参数和环境变量。
@@ -54,30 +54,37 @@ function checkSkills(adapter, name, report) {
   report.info(`${name} 已检查 ${expected.length} 个共享技能，目录 ${dir}`);
 }
 
-function checkCodex(adapter, report) {
-  const root = adapter.repository.root;
-  const changes = planCodexUserConfig(root, adapter.codexHome, report, { unverified: report.error });
+function checkUserConfig(adapter, client, report) {
+  const { label, extension } = CLIENTS[client];
+  const changes = adapter.planUserConfig(report, { unverified: report.error });
   const drift = changes.filter(({ expected, content }) => expected !== content);
-  if (drift.length) report.error(`Codex 用户配置待同步，执行 codex skills 处理 ${drift.map((c) => path.basename(c.file)).join(", ")}`);
-  const names = changes.filter((item) => item.content !== null && item.file.endsWith(".toml"))
-    .map(({ file }) => path.basename(file, ".toml"));
-  report.info(`Codex 托管角色 ${names.length} 个（${names.join(", ")}）`);
-  const spec = path.join(root, "personal", "codex", "spec-kit.md");
-  if (!fs.existsSync(spec)) return;
-  const override = path.join(adapter.codexHome, "AGENTS.override.md");
-  if (fs.statSync(override, { throwIfNoEntry: false })?.isFile()) {
+  if (drift.length) {
+    report.error(`${label} 用户配置待同步，执行 ${client} skills 处理 ${drift.map((c) => path.basename(c.file)).join(", ")}`);
+  }
+  const names = changes.filter((item) => item.content !== null && item.expected === item.content
+    && path.dirname(item.file) === path.join(adapter.userDir, "agents"))
+    .map(({ file }) => path.basename(file, extension));
+  report.info(`${label} 托管角色 ${names.length} 个（${names.join(", ")}）`);
+}
+
+function checkSpecKit(adapter, client, report) {
+  const spec = specKitInstructions(adapter.repository.root, client);
+  if (!spec) return;
+  const override = path.join(adapter.userDir, "AGENTS.override.md");
+  if (client === "codex" && fs.statSync(override, { throwIfNoEntry: false })?.isFile()) {
     const body = fs.readFileSync(override, "utf8").replace(/\r\n/g, "\n").trim();
-    if (body && !body.includes(fs.readFileSync(spec, "utf8").replace(/\r\n/g, "\n").trim())) {
+    if (body && !body.includes(spec.body.replace(/\r\n/g, "\n").trim())) {
       report.warn(`${override} 优先于用户 AGENTS.md，请核对该文件是否包含 Spec Kit 约定`);
     }
   }
-  const { missing, custom } = specKitStatus(adapter.skillsDirectory());
-  if (missing.length || custom.length || !available("specify")) {
-    if (missing.length) report.error(`Spec Kit 缺少 ${missing.join(", ")}`);
-    if (custom.length) report.warn(`请检查已有目录 ${custom.join(", ")} 的 SKILL.md`);
-    if (!available("specify")) report.error("PATH 中未找到 specify");
-    report.info(SPEC_KIT_HELP);
-  } else report.info("Spec Kit 九个技能和 specify 命令均已找到");
+  const { missing, custom } = specKitStatus(adapter.skillsDirectory(), client);
+  const cliFound = available("specify");
+  if (missing.length || custom.length || !cliFound) {
+    if (missing.length) report.error(`${client} Spec Kit 缺少 ${missing.join(", ")}`);
+    if (custom.length) report.warn(`请检查 ${client} 已有 Spec Kit 文件 ${custom.join(", ")}`);
+    if (!cliFound) report.error("PATH 中未找到 specify");
+    report.info(specKitHelp(client));
+  } else report.info(`${client} Spec Kit 九个技能和 specify 命令均已找到`);
 }
 
 function checkMcp(adapter, name, report) {
@@ -89,6 +96,7 @@ function checkMcp(adapter, name, report) {
   }
   const missing = repository.missingMcpLayers();
   if (missing.length === 2) {
+    if (name !== "codex" && fs.existsSync(file)) planJsonMcp(file, {});
     report.warn(`${name} 未配置仓库 MCP，需要时执行 mcp init 并填写 settings.json`);
     return;
   }
@@ -119,9 +127,10 @@ function checkProject(adapter, name, project, report) {
 }
 
 function doctor({ adapters, repositoryRoot, agent, project, output = console }) {
-  const selected = agent ? [agent] : Object.keys(adapters)
-    .filter((name) => statIfPresent(path.join(adapters[name].skillsDirectory(), MANIFEST)));
-  if (!selected.length) selected.push("codex");
+  const clients = Object.keys(adapters);
+  const selected = agent && agent !== "all" ? [agent] : clients.filter((name) =>
+    agent === "all" || statIfPresent(path.join(adapters[name].skillsDirectory(), MANIFEST)));
+  if (!selected.length) selected.push(...clients);
   let errors = 0, warnings = 0;
   const report = {
     info(message) { output.log("[INFO] " + message); },
@@ -143,7 +152,8 @@ function doctor({ adapters, repositoryRoot, agent, project, output = console }) 
     if (!Object.hasOwn(adapters, name)) throw new Error(`不支持的 Agent: ${name}`);
     const adapter = adapters[name];
     check(() => checkSkills(adapter, name, report));
-    if (name === "codex") check(() => checkCodex(adapter, report));
+    check(() => checkUserConfig(adapter, name, report));
+    check(() => checkSpecKit(adapter, name, report));
     if (name === "claude") check(() => {
       const current = readSettings(adapter.userSettingsFile());
       if (!isDeepStrictEqual(current, mergeUserSettings(current, adapter.repository.claudeUserSettings()))) {

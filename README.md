@@ -1,6 +1,6 @@
 # AI Repository
 
-集中维护 Claude Code、Codex、Kiro 的用户技能、角色、项目规则和 MCP 配置。仓库内的源文件负责分发，项目手写规则优先于公司规则，公司规则优先于个人规则。同名技能和 MCP Server 以公司层为准。
+Codex、Claude Code 和 Kiro 共用六个专业角色、七个共享技能、九个 Spec Kit 工作流、项目规则、长期记忆和 MCP 配置。角色和规则各维护一份，按客户端格式分发。项目手写规则优先于公司规则，公司规则优先于个人规则。同名技能和 MCP Server 以公司层为准。
 
 ## 新机器快速接入
 
@@ -17,20 +17,20 @@ uv tool update-shell
 
 ```powershell
 Set-Location D:\hub\ai-repository
-node scripts/ai-config.js codex skills
+node scripts/ai-config.js all skills
 node scripts/ai-config.js hooks install
 node scripts/ai-config.js memory init
-node scripts/ai-config.js codex install D:\hub\awswaf
-node scripts/ai-config.js doctor codex D:\hub\awswaf
+node scripts/ai-config.js all install D:\hub\awswaf
+node scripts/ai-config.js doctor all D:\hub\awswaf
 ```
 
-使用 Claude 或 Kiro 时，将 `codex` 换成 `claude` 或 `kiro`，可跳过 Spec Kit。项目接入省略目录时使用调用方当前目录。接入不会自动拉取仓库。更新用户级配置后，新开对应客户端会话。数据库与其他 MCP 单独配置。
+只用一端时，将 `all` 换成 `codex`、`claude` 或 `kiro`。`all` 会为三端都写入配置，包括尚未安装的客户端。各端分别提交变更，一端失败时继续处理其余两端，最后返回非零退出码，可单独重试失败端。`install` 省略目录时使用当前目录。接入不会自动拉取仓库、安装客户端或同步 MCP 凭据。更新后新开对应客户端会话。
 
 ## 命令与写入范围
 
 | 命令 | 效果 |
 |---|---|
-| `<agent> skills` | 安装或刷新用户级共享技能，Codex 同步角色与 Spec Kit，Claude 合并用户设置 |
+| `<agent> skills` | 安装或刷新共享技能、专业角色与 Spec Kit，Claude 另合并用户设置 |
 | `<agent> install [项目目录]` | 更新项目入口的托管区，补齐 SQL 白名单模板并检查现有配置 |
 | `mcp init` | 用脱敏模板初始化尚不存在的本机配置文件 |
 | `<agent> mcp` | 读取真实配置，显式同步到指定客户端的用户级 MCP |
@@ -39,7 +39,7 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 | `doctor [<agent>] [项目目录]` | 只读检查用户级配置及可选项目，不启动 MCP 或查询数据库 |
 | `--help` | 查看完整命令列表 |
 
-`<agent>` 可取 `codex`、`claude` 或 `kiro`。`doctor` 默认检查已登记的客户端，未发现登记时检查 Codex。也可执行 `node scripts/ai-config.js codex doctor <项目目录>`。缺失安装、格式损坏、项目规则过期等错误返回非零退出码。可选组件缺失、手写冲突和未配置白名单会单独列为提示。结果只反映本地文件与可执行文件位置，无法证明账号授权或远端服务可用。
+`<agent>` 可取 `all`、`codex`、`claude` 或 `kiro`。`doctor` 默认检查已登记的客户端，未发现登记时检查全部三端。`doctor all` 和 `all doctor` 始终检查三端。缺失安装、格式损坏、项目规则过期等错误返回非零退出码。可选组件缺失、手写冲突和未配置白名单会单独列为提示。结果只反映本地文件与可执行文件位置，无法证明账号授权或远端服务可用。
 
 | 客户端 | 用户技能 | 项目规则 | 用户级 MCP |
 |---|---|---|---|
@@ -47,26 +47,38 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 | Claude | `~/.claude/skills/` | `CLAUDE.md`、`.claude/hooks-rules.md` | `~/.claude.json` |
 | Kiro | `~/.kiro/skills/` | `.kiro/steering/ai-repository.md` | `~/.kiro/settings/mcp.json` |
 
-设置 `CODEX_HOME` 后，Codex 角色、用户约定和 MCP 改用该目录，共享技能仍在 `~/.agents/skills/`。测试可使用 `AI_CONFIG_HOME` 统一隔离用户文件，此时脚本忽略外部 `CODEX_HOME`。两个变量都不会重定向显式指定的项目目录或仓库内的真实配置。
+可按实际客户端选择自定义用户目录。测试时设置 `AI_CONFIG_HOME` 会统一隔离三端的用户文件并忽略以下三个变量。项目目录及仓库内的真实配置仍按原路径读取。
 
-## Codex 角色与 Spec Kit
+- `CODEX_HOME` 决定 Codex 角色、用户约定和 MCP 的位置。共享技能仍在 `~/.agents/skills/`。
+- [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/settings) 同时重定向 Claude 的技能、角色、用户设置、约定和 `.claude.json`。
+- [`KIRO_HOME`](https://kiro.dev/docs/cli/reference/settings/) 在 Kiro CLI v3 指定全局配置的绝对路径。相对路径、卷根、用户主目录及其上级会回到 `~/.kiro`。
 
-[角色源文件](personal/codex/agents/) 中的 `developer_instructions` 可独立复制，也可在会话中按名称选择。日常任务直接使用对应角色即可。涉及多个阶段时，产品给出验收样例，开发对齐契约，QA 提供验证证据，reviewer 复核变更，运维核对发布和恢复条件。按需选择环节。
+## 三端共用的专业角色与 Spec Kit
+
+[角色源文件](personal/agents/) 中的 `developer_instructions` 可独立复制，也可在会话中按名称选择。日常任务直接使用对应角色即可。涉及多个阶段时，产品给出验收样例，开发对齐契约，QA 提供验证证据，reviewer 复核变更，运维核对发布和恢复条件。按需选择环节。
 
 | 角色与完整提示词 | 可直接使用的任务示例 | 参考来源 |
 |---|---|---|
-| [前端开发 frontend](personal/codex/agents/frontend.toml) | 用 frontend 修改订单筛选页。沿用现有组件，验证快速切换条件和接口失败后的页面反馈。 | [Awesome Copilot · Vue](https://github.com/github/awesome-copilot/blob/main/instructions/vue.instructions.md)、[Vercel · Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines/blob/main/command.md) |
-| [后端开发 backend](personal/codex/agents/backend.toml) | 用 backend 修复订单回调的重复入账。沿调用链找出写入点，用同一业务键回调两次，核对实际入账次数。 | [Awesome Copilot · Spring Boot](https://github.com/github/awesome-copilot/blob/main/instructions/springboot.instructions.md) |
-| [测试 qa](personal/codex/agents/qa.toml) | 用 qa 验收订单状态变更。给出预期和实际结果，并标明哪些来自浏览器、模拟接口或真实联调。 | [Awesome Copilot · QA](https://github.com/github/awesome-copilot/blob/main/agents/qa-subagent.agent.md)、[Playwright · Best Practices](https://playwright.dev/docs/best-practices) |
-| [产品 product](personal/codex/agents/product.toml) | 用 product 梳理订单撤销需求。给出允许撤销的状态、两个验收样例，以及需要业务确认的冲突口径。 | [Awesome Copilot · PRD](https://github.com/github/awesome-copilot/blob/main/agents/prd.agent.md)、[GitHub Spec Kit · 需求模板](https://github.com/github/spec-kit/blob/main/templates/spec-template.md) |
-| [运维 ops](personal/codex/agents/ops.toml) | 用 ops 为包含 Apollo 配置和 DDL 的版本编写上线 SOP。写清依赖顺序、自检、停止发布的条件及数据恢复范围。 | [Awesome Copilot · DevOps](https://awesome-copilot.github.com/instruction/devops-core-principles/)、[Google SRE · 灰度发布](https://sre.google/workbook/canarying-releases/)、[Google SRE · 故障处置](https://sre.google/workbook/incident-response/) |
-| [独立审查 reviewer](personal/codex/agents/reviewer.toml) | 用 reviewer 检查本次换机配置的旧版兼容性，按影响排序并提供可复现证据。 | 本仓库的配置升级与回归实践 |
+| [前端开发 frontend](personal/agents/frontend.toml) | 用 frontend 修改订单筛选页。沿用现有组件，验证快速切换条件和接口失败后的页面反馈。 | [Awesome Copilot · Vue](https://github.com/github/awesome-copilot/blob/main/instructions/vue.instructions.md)、[Vercel · Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines/blob/main/command.md) |
+| [后端开发 backend](personal/agents/backend.toml) | 用 backend 修复订单回调的重复入账。沿调用链找出写入点，用同一业务键回调两次，核对实际入账次数。 | [Awesome Copilot · Spring Boot](https://github.com/github/awesome-copilot/blob/main/instructions/springboot.instructions.md) |
+| [测试 qa](personal/agents/qa.toml) | 用 qa 验收订单状态变更。给出预期和实际结果，并标明哪些来自浏览器、模拟接口或真实联调。 | [Awesome Copilot · QA](https://github.com/github/awesome-copilot/blob/main/agents/qa-subagent.agent.md)、[Playwright · Best Practices](https://playwright.dev/docs/best-practices) |
+| [产品 product](personal/agents/product.toml) | 用 product 梳理订单撤销需求。给出允许撤销的状态、两个验收样例，以及需要业务确认的冲突口径。 | [Awesome Copilot · PRD](https://github.com/github/awesome-copilot/blob/main/agents/prd.agent.md)、[GitHub Spec Kit · 需求模板](https://github.com/github/spec-kit/blob/main/templates/spec-template.md) |
+| [运维 ops](personal/agents/ops.toml) | 用 ops 为包含 Apollo 配置和 DDL 的版本编写上线 SOP。写清依赖顺序、自检、停止发布的条件及数据恢复范围。 | [Awesome Copilot · DevOps](https://awesome-copilot.github.com/instruction/devops-core-principles/)、[Google SRE · 灰度发布](https://sre.google/workbook/canarying-releases/)、[Google SRE · 故障处置](https://sre.google/workbook/incident-response/) |
+| [独立审查 reviewer](personal/agents/reviewer.toml) | 用 reviewer 检查本次换机配置的旧版兼容性，按影响排序并提供可复现证据。 | 本仓库的配置升级与回归实践 |
 
 前端按目标项目的框架版本和锁文件工作，后端按实际 Mapper、构建工具与事务边界验证。QA 保留 gmee-scm 主测试库与 Qianyi 测试库的只读核对约定。
 
-- `codex skills` 将六个角色同步到 `~/.codex/agents/`，把 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。先检查全部角色的 TOML、名称和必填字段。首次接管内容一致的旧文件，已有同名自定义内容会保留并提示。`.ai-repository-roles.json` 记录上次安装的角色摘要。最后一个角色下架、源目录消失时也会核对清单，只删除内容完全匹配的托管文件。若清单丢失，先用 `doctor codex` 查看差异。重跑 `codex skills` 可恢复与源文件一致的记录。无法确认归属的托管文件保留原文并提示人工核对。
-- 九个 `speckit-*` 技能缺失时，脚本在临时目录调用本机 `specify init project --integration codex --script ps --non-interactive --ignore-agent-tools`，检查生成结果后补齐缺失目录。保留同名目录和用户修改。缺少 CLI 时照常安装其他内容，安装 CLI 后重跑 `codex skills` 并用 `doctor codex` 检查。
-- 仅在目标项目首次执行具体 Spec Kit 功能工作流且缺少 `.specify` 时，按用户约定在该项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用现有配置，普通咨询无需初始化。需要 CLI 分派工作流时使用项目级 Codex 集成。
+`all skills` 从 [personal/agents/](personal/agents/) 读取统一的 TOML 源文件，检查名称、描述和指令，再生成各端原生角色。用户级 [Spec Kit 约定](personal/spec-kit.md) 会使用对应客户端的命令。
+
+| 客户端 | 角色文件 | 用户约定 | 以规划为例 |
+|---|---|---|---|
+| Codex | `~/.codex/agents/qa.toml` | `~/.codex/AGENTS.md` | `$speckit-plan` |
+| [Claude Code](https://code.claude.com/docs/en/sub-agents) | `~/.claude/agents/qa.md` | `~/.claude/CLAUDE.md` | [`/speckit-plan`](https://github.com/github/spec-kit/blob/main/docs/integrations/claude.md) |
+| [Kiro](https://kiro.dev/docs/custom-agents/configuration-reference/) | `~/.kiro/agents/qa.json` | `~/.kiro/steering/spec-kit.md` | [技能](https://kiro.dev/docs/skills/) `speckit-plan`，或 [CLI v3 提示词](https://kiro.dev/docs/cli/chat/manage-prompts/) `/speckit.plan` |
+
+- 首次可接管内容完全一致的旧文件，存在同名自定义角色时保留并提示。`.ai-repository-roles.json` 记录上次安装的 SHA-256。Codex 核对托管区，Claude 与 Kiro 核对完整文件。下架时只删除内容与登记摘要一致、完全由仓库管理的文件。丢失清单后，用 `doctor all` 核对再重跑 `all skills`。旧版 `personal/codex/` 下的附加角色仍会同步，同名时优先使用共享源。新模板缺失时兼容旧版 Spec Kit 约定。
+- 缺少工作流时，安装脚本在临时目录调用本机 `specify init project --integration <集成名> --script ps --non-interactive --ignore-agent-tools`。三端分别使用 `codex`、`claude` 和 `kiro-cli`。Kiro 保留 `~/.kiro/prompts/speckit.*.md`，并从同一份正文生成按需加载的技能。已有同名目录和提示词保留原文。Kiro 角色声明用户与项目的规则、技能和 MCP 来源，工具执行仍受客户端权限控制。
+- 找不到 Specify CLI 或输出不完整时，安装其他配置并提示缺项，`doctor` 报错。装好 CLI 后重跑 `all skills`。项目接入不会初始化 `.specify`。仅在首次执行具体 Spec Kit 功能工作流且缺少该目录时，按用户约定在目标项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用原配置，普通咨询无需初始化。使用 CLI 分派工作流时选择项目对应的集成。
 
 ## 用户技能与 Git Hook
 
@@ -80,8 +92,8 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 | 变化路径 | 自动动作 |
 |---|---|
 | `company/skills/`、`personal/skills/` | 仅同步变更的技能到已接入的客户端 |
-| `personal/codex/agents/` | 仅同步变更的角色到已接入的 Codex |
-| `personal/codex/spec-kit.md` | 同步用户级 Spec Kit 约定，不在 Hook 中运行初始化 |
+| `personal/agents/` | 仅同步变更的角色到已接入的各端 |
+| `personal/spec-kit.md` | 向已接入的各端同步用户级 Spec Kit 约定，不在 Hook 中运行初始化 |
 | `personal/claude/user-settings.json`、`company/claude/user-settings.json` | 仅合并已接入的 Claude 用户设置 |
 | MCP、项目规则、普通文档 | 不自动改写用户 MCP 或项目文件 |
 
@@ -91,18 +103,20 @@ Claude 用户设置合入 `~/.claude/settings.json`。公司层同名键优先�
 
 - `personal/rules/steering/`、`company/rules/steering/` 存放常用规范，`rules/hooks/*.rule.json` 转换为工具使用前后的文字规则。Codex 和 Kiro 将手写内容放在通用规范之前。详细 Java 规范及工具示例见 [engineering-conventions](personal/skills/engineering-conventions/SKILL.md)。更新源规则后重跑对应的 `install`。Kiro 自有规则还可放在同目录其他 Markdown 文件中。
 - `codex install` 与 `doctor codex <项目目录>` 按 [Codex 项目规则的读取顺序](https://developers.openai.com/codex/guides/agents-md/) 核对上级与当前文档的 UTF-8 字节数，默认合计上限 32 KiB。检查会考虑 `project_root_markers`、备用文件名、用户和可信目录的 `project_doc_max_bytes`。同级 `AGENTS.override.md`（包括空文件）遮挡入口、项目显式标为 `untrusted` 或额度不足时，两条命令均返回非零，安装保留原文件及信任设置。按需合并手写规则、精简内容或调整限额后再接入。启动参数和管理员配置可能影响实际加载结果，可在目标目录用 `codex debug prompt-input verify` 本地复核，避免公开完整提示词。
-- Claude 用 `@` 导入规则。跨盘保留绝对路径，含空格的路径改为内联。更新内联内容、文件清单或 Hook 后重新接入。旧版 Hook 文件仅在内容完全匹配已知生成版本时接管，手写内容通过独立托管区保留。标记重复、缺失或顺序错误时中止。
+- Claude 用 `@` 导入项目内可直接引用的规则和 Hook。由于[外部导入需要确认](https://code.claude.com/docs/en/memory)，项目目录以外、跨盘或路径含空格的规范直接写入托管区。更新内联内容、文件清单或 Hook 后重新接入。旧版 Hook 文件仅在内容完全匹配已知生成版本时接管，手写内容通过独立托管区保留。标记重复、缺失或顺序错误时中止。
 - `sql-guard.json` 仅在缺失时从模板创建。`allowedDatabases` 填实际授权的库名，`allowedOperations` 按最小需要填写操作，例如 `["SELECT"]`。禁用未填、空白或损坏的白名单对应的 SQL 操作。连接别名不能替代库名。
-- SQL Guard 和审计规则指导 Agent 行为。真实访问控制依赖数据库账号权限及 MCP 服务端。按约定把执行记录追加到 `logs/sql-audit.log`，脱敏凭据和个人信息。在 Git 项目中这两个本机文件加入 `.git/info/exclude`，不修改项目 `.gitignore`。已被跟踪的文件需另外核查。三端安装将项目入口、生成的 Hook、白名单模板及本地排除规则作为一组更新，锁冲突时不写入，写入失败时回退已提交的文件。
+- SQL Guard 和审计规则指导 Agent 行为。真实访问控制依赖数据库账号权限及 MCP 服务端。按约定把执行记录追加到 `logs/sql-audit.log`，脱敏凭据和个人信息。在 Git 项目中这两个本机文件加入 `.git/info/exclude`，不修改项目 `.gitignore`。已被跟踪的文件需另外核查。每端独立将项目入口、生成的 Hook、白名单模板及本地排除规则作为一组更新，锁冲突时不写入，写入失败时回退已提交的文件。
 
 ## MCP 与凭据
 
 ```powershell
 node scripts/ai-config.js mcp init
 # 核对本机的两个 settings.json，填写实际值，删除不使用的服务条目后再同步
-node scripts/ai-config.js codex mcp
-node scripts/ai-config.js doctor codex
+node scripts/ai-config.js all mcp
+node scripts/ai-config.js doctor all
 ```
+
+`all mcp` 会把真实连接信息写入三端各自的用户级文件。只希望某一端使用时，执行 `codex mcp`、`claude mcp` 或 `kiro mcp` 对应的单端命令。`skills`、`install` 和 Git Hook 均不分发凭据。
 
 1. 个人模板含 `fastctx`，初始化时替换主目录占位符，请核对平台与可执行路径。公司模板含 `codegraph`、`mysql`、`mysql_qianyi`。分别填写两个数据库连接的主机、端口、用户名、密码和库名，按本机环境核对启动命令。服务可单独删除，无需注册未使用的连接。
 2. 只有 Git 忽略的 `personal/mcp/settings.json` 和 `company/mcp/settings.json` 参与实际同步。模板仅用于初始化。没有真实文件、占位符未填、字段类型错误或配置损坏时中止写入。凭据只保存在本机。
@@ -118,6 +132,15 @@ node scripts/ai-config.js memory status
 node --test tests
 ```
 
-安装 Codex CLI 和 Specify CLI 后，还可以运行 `node --test scripts/verify-codex.js`。该测试使用临时用户目录和空的 MCP 列表，通过真实 `codex debug prompt-input` 检查角色、技能、用户约定、项目首尾与 SQL 规则，复现上级文档占满额度、同级覆盖和显式不信任等情况。
+先运行离线测试。装好 Specify CLI 后，可按需运行以下独立验收。各脚本使用临时用户目录，MCP 列表为空或仅含本地示例。
+
+| 命令 | 验证范围 |
+|---|---|
+| `node --test scripts/verify-clients.js` | 三端全部角色和技能、真实 Specify 模板、记忆路径、项目规则、合成 MCP、重复安装与 Kiro 单项恢复 |
+| `node --test scripts/verify-codex.js` | 调用真实 `codex debug prompt-input`，检查会话读取结果、文档额度、同级覆盖与信任设置 |
+| `node --test scripts/verify-claude.js` | 用 Claude Code 启动事件和本机模拟 API 检查角色、技能、用户及项目规则。可设置 `CLAUDE_BIN` 指向可执行文件 |
+| `node --test scripts/verify-kiro.js` | 用 Kiro CLI 3.10.2 的 `agent upgrade --dry-run` 检查六份 JSON 是否已是通用格式。可设置 `KIRO_BIN` 指向可执行文件 |
+
+离线格式检查无法确认 Kiro 的字段语义或会话加载结果。在已登录的 Kiro CLI 上用 `kiro-cli agent list` 查看角色，再用 `kiro-cli agent validate --path "$HOME\.kiro\agents\qa.json"` 检查具体角色。未登录时 CLI 可能要求先登录。
 
 指定 `tests` 目录可避免旧版 Node.js 递归发现 `.ai-repository-local/` 中第三方工具自带的测试。仓库测试使用临时项目、模拟 MCP 配置和模拟部署响应。部署测试需要 Bash、Git 和 tar，Windows 可使用 Git for Windows。测试不会用真实配置访问数据库或上传项目。入口分发位于 [cli-runner.js](src/core/cli-runner.js)，三端差异位于 [adapters](src/adapters/)，离线 TOML 依赖及校验方式见 [依赖说明](src/vendor/README.md)。

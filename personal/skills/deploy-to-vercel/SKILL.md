@@ -186,6 +186,8 @@ reuse it — do not hardcode a path:
 # Set this to wherever THIS skill is installed, e.g.:
 #   claude.ai sandbox   /mnt/skills/user/deploy-to-vercel
 #   Claude Code         ~/.claude/skills/deploy-to-vercel
+#   Codex               ~/.agents/skills/deploy-to-vercel
+#   Kiro                ~/.kiro/skills/deploy-to-vercel
 #   project-local       .claude/skills/deploy-to-vercel
 SKILL_DIR="<directory containing this SKILL.md>"
 ```

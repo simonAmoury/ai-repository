@@ -2,14 +2,25 @@
 
 const fs = require("fs");
 const path = require("path");
+const { CLIENTS, sharedSources } = require("../core/client-profiles");
+const { applyChanges, withLock } = require("../core/files");
+const { planUserConfig, ROLES_MANIFEST } = require("../core/agent-user-config");
+const { planClientSpecKit } = require("../core/spec-kit");
 const { installSkills } = require("../core/skill-installer");
 const { applyJsonMcpServers, applyTomlMcpServers } = require("../core/user-mcp");
 
 class AgentAdapter {
-  constructor({ repository, homeDir, output = console }) {
+  constructor({ repository, homeDir, configDir, output = console, runSpecify }, client) {
+    this.client = client;
+    this.runSpecify = runSpecify;
     this.repository = repository;
     this.homeDir = homeDir;
+    this.userDir = path.resolve(configDir || path.join(homeDir, "." + client));
     this.output = output;
+  }
+
+  planUserConfig(output, scope) {
+    return planUserConfig(this.repository.root, this.userDir, this.client, output, { ...scope, homeDir: this.homeDir });
   }
 
   installSkillsAt(label, mode = "link", options = {}) {
@@ -63,7 +74,7 @@ class AgentAdapter {
   }
 
   skillsDirectory() {
-    throw new Error("子类必须实现 skillsDirectory()");
+    return path.join(this.userDir, "skills");
   }
 
   installSkillFiles() {
@@ -71,11 +82,39 @@ class AgentAdapter {
   }
 
   installSkills() {
-    return this.syncChanges({ skills: true });
+    return this.syncChanges({ skills: true, roles: true, specKit: true, settings: true, restore: true });
   }
 
-  syncChanges({ skills, skillNames }) {
-    if (skills) return this.installSkillFiles({ names: skillNames });
+  syncChanges(scope, settings = []) {
+    if (!scope.roles && !scope.specKit) return this.publish(scope, settings);
+    return withLock(path.join(this.userDir, ROLES_MANIFEST), () => {
+      const files = this.planUserConfig(this.output, scope);
+      const result = this.publish(scope, [...files, ...settings]);
+      for (const { file, expected, content } of files) {
+        if (expected !== content) this.output.log(`${CLIENTS[this.client].label} 用户配置已同步: ${file}`);
+      }
+      return result;
+    });
+  }
+
+  publish(scope, files) {
+    if (!scope.skills) return applyChanges(files);
+    const options = { names: scope.skillNames, files };
+    let official;
+    if (scope.restore && sharedSources(this.repository.root, "spec-kit.md").length) {
+      options.prepareExtra = (staging) => {
+        official = planClientSpecKit(this.skillsDirectory(), staging, {
+          output: this.output, run: this.runSpecify, client: this.client,
+        });
+        return official;
+      };
+    }
+    const result = this.installSkillFiles(options);
+    if (official?.changes.length) {
+      this.output.log(`已补齐 Spec Kit Skills: ${official.changes.map(({ target }) => path.basename(target)).join(", ")}`);
+    }
+    if (official?.files.length) this.output.log(`已补齐 Kiro 提示词 ${official.files.length} 个`);
+    return result;
   }
 
   installProject() {

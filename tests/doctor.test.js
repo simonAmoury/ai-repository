@@ -78,3 +78,54 @@ test("Codex 自定义路径在真实 CLI 调用中一致，独立测试目录优
   assert.equal(isolated.status, 0, isolated.stderr);
   assert.ok(fs.existsSync(path.join(home, ".codex/config.toml")));
 });
+
+test("Claude 和 Kiro 自定义目录覆盖角色、技能、约定和 MCP，隔离模式忽略外部目录", (t) => {
+  const { root, repo, home } = fixture(t);
+  const claude = path.join(root, "team claude");
+  const kiro = path.join(root, "team kiro");
+  const profile = { CLAUDE_CONFIG_DIR: claude, KIRO_HOME: kiro };
+  const env = { ...profile, AI_CONFIG_HOME: "", HOME: home, USERPROFILE: home };
+  write(path.join(repo, "personal/agents/qa.toml"), 'name="qa"\ndescription="agent"\ndeveloper_instructions="task"');
+  write(path.join(repo, "personal/skills/demo/SKILL.md"), "example");
+  write(path.join(repo, "personal/claude/user-settings.json"), '{"env":{"TEST":"1"}}');
+  write(path.join(repo, "company/mcp/settings.json"), '{"mcpServers":{}}');
+  for (const [client, dir, files] of [
+    ["claude", claude, ["agents/qa.md", "settings.json", ".claude.json"]],
+    ["kiro", kiro, ["agents/qa.json", "settings/mcp.json"]],
+  ]) {
+    for (const action of ["skills", "mcp", "doctor"]) {
+      const result = runCli(repo, home, [client, action], env);
+      assert.equal(result.status, 0, result.stderr);
+    }
+    for (const file of [...files, "skills/demo/SKILL.md"]) assert.ok(fs.existsSync(path.join(dir, file)), file);
+    assert.ok(!fs.existsSync(path.join(home, "." + client)));
+  }
+  assert.ok(!fs.existsSync(path.join(home, ".claude.json")));
+  const resources = JSON.parse(read(path.join(kiro, "agents/qa.json"))).resources;
+  assert.ok(resources.includes("skill://" + kiro.split(path.sep).join("/") + "/skills/*/SKILL.md"));
+  assert.ok(!resources.some((r) => r.includes("~/.kiro")));
+  write(path.join(repo, "personal/spec-kit.md"), "## GitHub Spec Kit\n{{client}} skills\n");
+  for (const client of ["claude", "kiro"]) {
+    const result = runCli(repo, home, [client, "skills"], { ...env, PATH: path.dirname(process.execPath) });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.match(read(path.join(claude, "CLAUDE.md")), /claude skills/);
+  assert.match(read(path.join(kiro, "steering/spec-kit.md")), /kiro skills/);
+  const unchanged = [treeHash(claude), treeHash(kiro)];
+  for (const action of ["skills", "mcp"]) {
+    const result = runCli(repo, home, ["all", action], { ...profile, PATH: path.dirname(process.execPath) });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.ok(fs.existsSync(path.join(home, ".claude.json")));
+  assert.ok(fs.existsSync(path.join(home, ".kiro/settings/mcp.json")));
+  assert.deepEqual([treeHash(claude), treeHash(kiro)], unchanged);
+});
+
+test("Kiro CLI 的相对路径、卷根、主目录或其上级均回到默认目录", (t) => {
+  const { KiroAdapter } = require("../src/adapters/kiro-adapter");
+  const { root, home } = fixture(t);
+  for (const configDir of ["relative", root, home, path.parse(home).root]) {
+    const adapter = new KiroAdapter({ homeDir: home, configDir });
+    assert.equal(adapter.userDir, path.join(home, ".kiro"));
+  }
+});
