@@ -95,6 +95,19 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 复杂度取决于改动影响。解释库存字段通常走轻量模式，修改跨仓扣减规则则先询问。等待选择时只做必要的只读核对。拒绝 Spec 后按标准模式继续，仍验证高风险路径。已有 `.specify/` 不会让所有新任务自动进入 Spec。
 
+### Product 什么时候介入
+
+[产品角色](personal/agents/product.toml) 负责业务判断。[product-management](personal/skills/product-management/SKILL.md) 提供按需读取的澄清、规则、模板和验收方法。[managing-memory](personal/skills/managing-memory/SKILL.md) 继续管理跨会话经验。两者共用现有记忆库，不增加经验提取流程。
+
+| 场景 | 行动与停止点 |
+|---|---|
+| 改标签、改明确的默认值 | 主 Agent 直接处理。手动指定 product 时只回答该项，不展开 PRD |
+| 已有清楚的需求和验收条件 | 直接安排对应执行角色，跳过重复产品分析 |
+| 业务口径冲突、需要需求说明 | product 先整理证据和影响，通常每轮问 1–3 个关键问题，给方案和理由。只暂停受影响部分 |
+| 多状态、跨系统或高风险 | 未选模式先确认。选择标准后仍检查失败与恢复，选择 Spec 后沿用原规格和编号 |
+
+例如“只基于下面的材料梳理批量审核的业务规则和验收条件，先不开发”。需要交接时，READY 表示需求可交接，PARTIAL 列出可推进与受阻部分，BLOCKED 说明必须先决定的事项。这些状态不代表测试已通过。
+
 ### 多角色协作与本地产物
 
 [协作规则](personal/rules/steering/agent-workflow.md) 随项目安装分发。加载后直接描述需求即可。手动指定优先，其次判断是否为简单任务，其余任务由主 Agent 自动选择最少的专业角色。仅主 Agent 调度，名额不足时分批执行。客户端或会话限制委派时，主 Agent 说明缺口和实际验证范围。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "产品需求分析"
+  short_description: "按业务风险澄清需求、梳理范围与验收样例，按需生成或评审 PRD"
+  default_prompt: "使用 $product-management 梳理我的需求，只追问影响业务结果的关键问题，并给出可观察的验收条件。"
