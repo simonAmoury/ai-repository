@@ -1,0 +1,4 @@
+interface:
+  display_name: "独立代码审查"
+  short_description: "从契约、调用方和可复现证据定位回归，区分缺陷与验证缺口"
+  default_prompt: "使用 $independent-review 独立审查这次改动，按影响说明触发条件、证据、修复方向和回归验证方式。"
