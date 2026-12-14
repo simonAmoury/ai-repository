@@ -40,7 +40,7 @@ function installProjectSupportFiles(repository, project, generatedFiles, output 
       planned.push({ file: guardFile, expected: null, content: fs.readFileSync(template, "utf8") });
     }
     // 入口、白名单、排除文件共同提交，无法取得 Git 锁时不发布任何内容。
-    addLocalIgnores(project, [...patterns, "sql-guard.json", "logs/sql-audit.log"], planned);
+    addLocalIgnores(project, [...patterns, "sql-guard.json", "logs/sql-audit.log", "/.agent-artifacts/"], planned);
     const warning = checkSqlGuard(guardFile);
     if (warning) output.warn?.(`${warning}。按项目规则暂停使用 SQL MCP，数据库权限需单独配置。`);
     return guardFile;

@@ -63,6 +63,7 @@ test("Claude 适配保持原入口、用户级 Skills 与项目生成物，不�
   const claudeFile = path.join(project, "CLAUDE.md");
   const first = fs.readFileSync(claudeFile, "utf8");
   assert.match(first, /ai-repo-imports:start/);
+  assert.ok(first.includes("personal/rules/steering/agent-workflow.md"));
   assert.match(first, /personal\/rules\/steering\/language\.md/);
   assert.ok(fs.existsSync(path.join(project, ".claude", "hooks-rules.md")));
   assert.equal(fs.existsSync(path.join(project, ".mcp.json")), false);
@@ -79,6 +80,20 @@ test("Claude 适配保持原入口、用户级 Skills 与项目生成物，不�
   assert.ok(fs.existsSync(path.join(skills.destination, "terminal-title", "SKILL.md")));
 });
 
+function assertModeRouting(content) {
+  const stages = [
+    "手动指定优先", "轻量模式", "标准模式", "先确认是否进入 Spec 模式",
+    "等待明确答复", "不初始化、不建分支、不写文件", "拒绝 Spec 后按标准模式继续",
+    "Spec 执行与恢复", "调度优先级", "用户指令优先", "简单任务不启动子 Agent", "默认自动调度",
+  ];
+  let offset = 0;
+  for (const stage of stages) {
+    const index = content.indexOf(stage, offset);
+    assert.ok(index >= offset, `缺少规则或顺序错误：${stage}`);
+    offset = index + stage.length;
+  }
+}
+
 test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (t) => {
   const { home, project } = workspace(t);
   const adapter = new CodexAdapter({
@@ -88,12 +103,21 @@ test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (
     output: silentOutput(),
   });
 
+  git(project, "init");
   adapter.installProject(project);
   const agentsFile = path.join(project, "AGENTS.md");
   const first = fs.readFileSync(agentsFile, "utf8");
   assert.match(first, /ai-repository:begin/);
   assert.match(first, /全部都用中文提问、回答我/);
   assert.match(first, /MySQL SQL Guard/);
+  const workflow = fs.readFileSync(path.join(repositoryRoot, "personal/rules/steering/agent-workflow.md"), "utf8");
+  assert.ok(first.replace(/\r\n/g, "\n").includes(workflow.replace(/\r\n/g, "\n").trim()));
+  assertModeRouting(first);
+  for (const area of ["test", "docs"]) {
+    const file = `.agent-artifacts/${area}/run/qa/output.md`;
+    assert.ok(first.includes(`.agent-artifacts/${area}/`));
+    assert.equal(git(project, "check-ignore", file, "nested/" + file, area + "/source.md"), file);
+  }
   assert.equal(fs.existsSync(path.join(project, ".codex", "config.toml")), false);
 
   fs.appendFileSync(agentsFile, "\n## 项目手写规则\n保留我\n", "utf8");
@@ -132,6 +156,9 @@ test("codex skills 在新机器安装原有角色、reviewer 和 Spec Kit 用户
       [`# ai-repository:${name}:begin`, source.replace(/\r\n/g, "\n").trim(), `# ai-repository:${name}:end`].join("\n"));
     assert.ok(role.includes(`name = "${name}"`));
     assert.match(role, /^developer_instructions\s*=\s*"""/m);
+    for (const area of ["test", "docs"]) {
+      assert.ok(role.includes(`.agent-artifacts/${area}/<任务>/${name}/`));
+    }
     roles.set(filename, role);
   }
   const instructionsFile = path.join(codexHome, "AGENTS.md");
@@ -223,6 +250,7 @@ test("Kiro 适配生成项目 steering 与用户级 Skills，不生成项目 MCP
   adapter.installProject(project);
   const steeringFile = path.join(project, ".kiro", "steering", "ai-repository.md");
   const first = fs.readFileSync(steeringFile, "utf8");
+  assertModeRouting(first);
   assert.match(first, /ai-repository:begin/);
   assert.match(first, /全部都用中文提问、回答我/);
   assert.match(first, /MySQL SQL Guard/);

@@ -80,6 +80,44 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 - 缺少工作流时，安装脚本在临时目录调用本机 `specify init project --integration <集成名> --script ps --non-interactive --ignore-agent-tools`。三端分别使用 `codex`、`claude` 和 `kiro-cli`。Kiro 保留 `~/.kiro/prompts/speckit.*.md`，并从同一份正文生成按需加载的技能。已有同名目录和提示词保留原文。Kiro 角色声明用户与项目的规则、技能和 MCP 来源，工具执行仍受客户端权限控制。
 - 找不到 Specify CLI 或输出不完整时，安装其他配置并提示缺项，`doctor` 报错。装好 CLI 后重跑 `all skills`。项目接入不会初始化 `.specify`。仅在首次执行具体 Spec Kit 功能工作流且缺少该目录时，按用户约定在目标项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用原配置，普通咨询无需初始化。使用 CLI 分派工作流时选择项目对应的集成。
 
+### 如何选择研发模式
+
+在已加载项目规则的会话中直接描述需求。主 Agent 先判断流程，再选择角色。明确指定模式时以你的选择为准。
+
+| 日常说法 | 处理方式 |
+|---|---|
+| 修改订单列表空状态文案 | 轻量模式，主 Agent 直接修改和验证 |
+| 按现有接口给订单列表增加多选筛选 | 标准模式，按需调度角色 |
+| 新建跨系统对账模块，支持差异处理和撤销 | 先说明风险，等你选择 Spec 或标准模式再动手 |
+| 标准模式处理对账需求，只用 backend 和 qa | 直接按指定流程和角色执行 |
+| Spec 模式，先澄清需求，暂不编码 | 直接进入指定阶段，无需再次确认 |
+| 继续上次的对账 Spec | 核对已有规格、任务与代码，接着未完成的步骤做 |
+
+复杂度取决于改动影响。解释库存字段通常走轻量模式，修改跨仓扣减规则则先询问。等待选择时只做必要的只读核对。拒绝 Spec 后按标准模式继续，仍验证高风险路径。已有 `.specify/` 不会让所有新任务自动进入 Spec。
+
+### 多角色协作与本地产物
+
+[协作规则](personal/rules/steering/agent-workflow.md) 随项目安装分发。加载后直接描述需求即可。手动指定优先，其次判断是否为简单任务，其余任务由主 Agent 自动选择最少的专业角色。仅主 Agent 调度，名额不足时分批执行。客户端或会话限制委派时，主 Agent 说明缺口和实际验证范围。
+
+| 你可以这样说 | 预期分工 |
+|---|---|
+| 解释订单状态枚举 | 主 Agent 直接回答 |
+| 标准模式修复重复扣款并验证 | backend 修复，qa 复测，reviewer 独立复核 |
+| 新增订单批量审核页面及接口 | backend 和 frontend 对齐契约，qa 验收，按需追加其他角色 |
+| 只用 reviewer 审查这个改动 | 只调用 reviewer |
+| 自动安排，再加 ops 核对回滚方案 | 在自动选择基础上加入 ops |
+| 本次不用子 Agent | 主 Agent 独立完成 |
+
+例如订单批量审核任务使用同一个任务名，按需生成以下本地文件。
+
+```text
+.agent-artifacts/
+├── test/order-review/qa/          # 临时脚本、样例数据、截图、测试报告
+└── docs/order-review/reviewer/    # 审查记录，其他角色各用自己的子目录
+```
+
+已有 Codex 项目先运行 `node scripts/ai-config.js codex skills` 刷新角色，再运行 `node scripts/ai-config.js codex install <项目目录>` 更新项目规则。三端 install 都会将产物目录加入 Git 本地排除，子项目仅排除自身目录。仅在写入时创建目录。可在目标项目运行 `git check-ignore -v .agent-artifacts/test/check.txt .agent-artifacts/docs/check.md` 核对两条路径。已跟踪文件不受忽略规则影响，安装不会搬迁或删除旧文件。正式回归测试、交付文档和 Spec Kit 规格保留原路径。
+
 ## 用户技能与 Git Hook
 
 [个人配置](personal/README.md) 与 [公司配置](company/README.md) 共同提供共享技能。Claude 和 Codex 优先采用目录链接，权限或平台不支持时复制。Kiro 始终使用实体副本以便目录扫描。`skills` 不向项目内安装这些技能。
