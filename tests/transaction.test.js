@@ -1,0 +1,157 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { fixture, workspace, write, read, repositoryRoot } = require("./helpers");
+const { CodexAdapter } = require("../src/adapters/codex-adapter");
+const { ClaudeAdapter } = require("../src/adapters/claude-adapter");
+const { KiroAdapter } = require("../src/adapters/kiro-adapter");
+const { RepositoryConfig } = require("../src/core/repository-config");
+const { SPEC_KIT } = require("../src/core/spec-kit");
+const { MANIFEST } = require("../src/core/skill-installer");
+
+const output = { log() {}, warn() {} };
+const role = (description) => 'name="qa"\ndescription="' + description + '"\ndeveloper_instructions="test"';
+
+test("Codex 和 Claude 在其他步骤失败时不留下新角色、被删的角色或新技能", (t) => {
+  const { repo, home, cli } = fixture(t);
+  const qa = path.join(repo, "personal/codex/agents/qa.toml");
+  const active = path.join(home, ".codex/agents/qa.toml");
+  const settings = path.join(home, ".claude/settings.json");
+  write(qa, role("initial"));
+  write(path.join(repo, "personal/skills/demo/SKILL.md"), "test");
+  write(path.join(repo, "personal/claude/user-settings.json"), '{"env":{"DEMO":"test"}}');
+  for (const client of ["codex", "claude"]) assert.equal(cli(client, "skills").status, 0);
+  const original = read(active);
+  const manifest = read(path.join(home, ".codex/.ai-repository-roles.json"));
+  write(qa, role("new"));
+  write(path.join(repo, "personal/skills/new/notes.md"), "incomplete");
+  assert.equal(cli("codex", "skills").status, 1);
+  assert.equal(read(active), original);
+  fs.unlinkSync(qa);
+  assert.equal(cli("codex", "skills").status, 1);
+  assert.equal(read(active), original);
+  assert.equal(read(path.join(home, ".codex/.ai-repository-roles.json")), manifest);
+  write(path.join(repo, "personal/skills/new/SKILL.md"), "ready");
+  write(settings, "{broken");
+  assert.equal(cli("claude", "skills").status, 1);
+  assert.equal(read(settings), "{broken");
+  assert.ok(!fs.existsSync(path.join(home, ".claude/skills/new")));
+  assert.equal(cli("codex", "skills").status, 0);
+  assert.ok(!fs.existsSync(active));
+});
+
+function failRename(t, file) {
+  const rename = fs.renameSync;
+  return t.mock.method(fs, "renameSync", (from, to) => {
+    if (to === file) throw new Error("simulated failure");
+    return rename(from, to);
+  });
+}
+
+function generate(cmd, args, { cwd }) {
+  for (const name of SPEC_KIT) {
+    write(path.join(cwd, "project/.agents/skills", name, "SKILL.md"), "---\nname: " + name + "\n---\ncontent");
+  }
+  return { status: 0 };
+}
+
+for (const failAt of ["speckit-implement", "skills-manifest"]) {
+  test("Codex 晚期故障完整回退共享技能、角色、Spec Kit 和清单 " + failAt, (t) => {
+    const { repo, home } = fixture(t);
+    const codex = path.join(home, ".codex");
+    const dir = path.join(home, ".agents/skills");
+    const adapter = new CodexAdapter({ repository: new RepositoryConfig(repo), homeDir: home, output, runSpecify: generate });
+    const source = path.join(repo, "personal/codex/agents/qa.toml");
+    write(source, role("initial"));
+    write(path.join(repo, "personal/skills/first/SKILL.md"), "1");
+    write(path.join(codex, "AGENTS.md"), "personal\n");
+    adapter.installSkills();
+    const keep = path.join(dir, "speckit-plan/SKILL.md");
+    write(keep, "local");
+    const saved = ["agents/qa.toml", "AGENTS.md", ".ai-repository-roles.json"].map((file) => path.join(codex, file));
+    saved.push(path.join(dir, MANIFEST), keep);
+    const originals = saved.map(read);
+    write(source, role("new"));
+    write(path.join(repo, "personal/skills/second/SKILL.md"), "2");
+    write(path.join(repo, "personal/codex/spec-kit.md"), "## GitHub Spec Kit\n\nrules");
+    const mock = failRename(t, path.join(dir, failAt === "skills-manifest" ? MANIFEST : failAt));
+    assert.throws(() => adapter.installSkills(), /simulated failure/);
+    assert.deepEqual(saved.map(read), originals);
+    assert.deepEqual(fs.readdirSync(dir).sort(), [MANIFEST, "first", "speckit-plan"].sort());
+    mock.mock.restore();
+    adapter.installSkills();
+    assert.match(read(saved[0]), /new/);
+    assert.equal(read(keep), "local");
+    for (const name of SPEC_KIT) assert.ok(fs.existsSync(path.join(dir, name, "SKILL.md")));
+  });
+}
+
+test("Claude 配置提交后发生清单写入失败，会恢复原有设置与技能", (t) => {
+  const { repo, home } = fixture(t);
+  const dir = path.join(home, ".claude/skills");
+  const file = path.join(home, ".claude/settings.json");
+  const original = '{"env":{"LOCAL":"mine"}}';
+  const adapter = new ClaudeAdapter({ repository: new RepositoryConfig(repo), homeDir: home, output });
+  adapter.installSkills();
+  const manifest = read(path.join(dir, MANIFEST));
+  write(file, original);
+  write(path.join(repo, "personal/skills/demo/SKILL.md"), "demo");
+  write(path.join(repo, "personal/claude/user-settings.json"), '{"env":{"REMOTE":"new"}}');
+  failRename(t, path.join(dir, MANIFEST));
+  assert.throws(() => adapter.installSkills(), /simulated failure/);
+  assert.equal(read(file), original);
+  assert.deepEqual(fs.readdirSync(dir), [MANIFEST]);
+  assert.equal(read(path.join(dir, MANIFEST)), manifest);
+});
+
+for (const [Adapter, name, entry] of [
+  [CodexAdapter, "codex", "AGENTS.md"], [ClaudeAdapter, "claude", "CLAUDE.md"],
+  [KiroAdapter, "kiro", ".kiro/steering/ai-repository.md"],
+]) {
+  test(name + " 的项目入口、Hook、白名单和 Git 本地排除在锁冲突与发布失败时全部恢复", (t) => {
+    const { home, project } = workspace(t);
+    const adapter = new Adapter({ repository: new RepositoryConfig(repositoryRoot), homeDir: home, output });
+    execFileSync("git", ["init", "-q", project]);
+    const exclude = path.join(project, ".git/info/exclude");
+    const current = read(exclude);
+    const guard = path.join(project, "sql-guard.json");
+    const main = path.join(project, entry);
+    const hooks = path.join(project, ".claude/hooks-rules.md");
+    write(main, "# manual\r\n");
+    const assertOriginal = () => {
+      assert.equal(read(main), "# manual\r\n");
+      assert.equal(read(exclude), current);
+      assert.equal(fs.existsSync(guard), false);
+      assert.equal(fs.existsSync(hooks), false);
+    };
+    write(exclude + ".lock", "another process");
+    assert.throws(() => adapter.installProject(project), /同步锁/);
+    assertOriginal();
+    assert.equal(read(exclude + ".lock"), "another process");
+    fs.unlinkSync(exclude + ".lock");
+    const mock = failRename(t, exclude);
+    assert.throws(() => adapter.installProject(project), /simulated failure/);
+    assertOriginal();
+    mock.mock.restore();
+    adapter.installProject(project);
+    assert.match(read(main), /ai-repo/);
+    assert.ok(fs.existsSync(guard));
+    assert.match(read(exclude), /logs\/sql-audit\.log/);
+  });
+}
+
+test("子目录的上级 Git 工作树损坏时不将其当作普通目录发布白名单和项目规则", (t) => {
+  const { home, project } = workspace(t);
+  const dir = path.join(project, "client");
+  fs.mkdirSync(dir);
+  write(path.join(project, ".git"), "gitdir: missing-worktree\n");
+  for (const Adapter of [CodexAdapter, ClaudeAdapter, KiroAdapter]) {
+    const adapter = new Adapter({ repository: new RepositoryConfig(repositoryRoot), homeDir: home, output });
+    assert.throws(() => adapter.installProject(dir), /Git.*exclude/);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  }
+});

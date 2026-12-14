@@ -4,8 +4,8 @@ const fs = require("fs");
 const path = require("path");
 const { createHash } = require("node:crypto");
 const { AgentAdapter } = require("./agent-adapter");
-const { applyUserSettings } = require("../core/claude-user-settings");
-const { applyChanges } = require("../core/files");
+const { withLock } = require("../core/files");
+const { applyUserSettings, planUserSettings } = require("../core/claude-user-settings");
 const { generateHookMarkdown } = require("../core/hook-markdown");
 const { findBlock, removeManagedBlock, updateManagedBlock } = require("../core/managed-block");
 const { installProjectSupportFiles } = require("../core/project-support");
@@ -54,15 +54,26 @@ class ClaudeAdapter extends AgentAdapter {
     return path.join(this.homeDir, ".claude.json");
   }
 
-  installSkillFiles() {
-    return this.installSkillsAt("Claude");
+  installSkillFiles(options) {
+    return this.installSkillsAt("Claude", "link", options);
   }
 
   installSkills() {
+    return this.syncChanges({ skills: true, settings: true });
+  }
+
+  syncChanges(scope) {
+    if (!scope.skills) return this.syncUserSettings();
+    if (!scope.settings) return super.syncChanges(scope);
     const desired = this.repository.claudeUserSettings();
-    const result = this.installSkillFiles();
-    this.syncUserSettings(desired);
-    return result;
+    if (!Object.keys(desired).length) return super.syncChanges(scope);
+    const file = this.userSettingsFile();
+    return withLock(file, () => {
+      const { changes, result } = planUserSettings(file, desired);
+      const installed = this.installSkillFiles({ names: scope.skillNames, files: changes });
+      this.logSettings(result);
+      return installed;
+    });
   }
 
   syncUserMcp() {
@@ -73,10 +84,15 @@ class ClaudeAdapter extends AgentAdapter {
     if (!Object.keys(desired).length) return null;
     const file = this.userSettingsFile();
     const result = applyUserSettings(file, desired);
+    this.logSettings(result);
+    return result;
+  }
+
+  logSettings(result) {
+    const { file } = result;
     this.output.log(result.changed
       ? `Claude 用户级设置已更新: ${file}（${result.keys.join(", ")}；需重启 Claude 生效）`
       : `Claude 用户级设置已是最新: ${file}`);
-    return result;
   }
 
   planProject(projectDir) {
@@ -129,9 +145,7 @@ class ClaudeAdapter extends AgentAdapter {
 
   installProject(projectDir) {
     const { project, claudeFile, hooksFile, changes } = this.planProject(projectDir);
-    applyChanges(changes);
-
-    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output);
+    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output, changes);
     const legacyMcp = path.join(project, ".mcp.json");
     if (fs.existsSync(legacyMcp)) this.warnLegacyProjectMcp([legacyMcp]);
 

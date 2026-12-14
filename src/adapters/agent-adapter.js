@@ -12,9 +12,9 @@ class AgentAdapter {
     this.output = output;
   }
 
-  installSkillsAt(label, mode = "link") {
+  installSkillsAt(label, mode = "link", options = {}) {
     const destination = this.skillsDirectory();
-    const result = installSkills(this.repository.skills(), destination, mode, this.repository.root, this.codexHome);
+    const result = installSkills(this.repository.skills(), destination, mode, this.repository.root, this.codexHome, options);
     this.output.log(`${label} Skills: ${destination}`);
     this.output.log(`  链接 ${result.linked.length} / 复制 ${result.copied.length} / 删除 ${result.removed.length} / 跳过 ${result.skipped.length}`);
     if (result.skipped.length) this.output.warn?.(`保留本机自定义或已修改的 Skills: ${result.skipped.join(", ")}`);
@@ -71,7 +71,11 @@ class AgentAdapter {
   }
 
   installSkills() {
-    return this.installSkillFiles();
+    return this.syncChanges({ skills: true });
+  }
+
+  syncChanges({ skills, skillNames }) {
+    if (skills) return this.installSkillFiles({ names: skillNames });
   }
 
   installProject() {

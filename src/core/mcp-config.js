@@ -8,6 +8,30 @@ const nonempty = (value) => typeof value === "string" && value.trim().length > 0
 const stringMap = (value) => isRecord(value) && Object.values(value).every((v) => typeof v === "string");
 const stringList = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
 
+function validEnvVar(item) {
+  return typeof item === "string" || (isRecord(item) && typeof item.name === "string"
+    && Object.keys(item).every((key) => key === "name" || key === "source")
+    && [undefined, "local", "remote"].includes(item.source));
+}
+
+function validateServerFields(server, fail) {
+  if (Object.hasOwn(server, "command") === Object.hasOwn(server, "url")
+      || !nonempty(server.command ?? server.url)) fail("command / url");
+  for (const key of ["args", "enabled_tools", "disabled_tools"]) {
+    if (key in server && !stringList(server[key])) fail(key);
+  }
+  if ("env_vars" in server && (!Array.isArray(server.env_vars) || !server.env_vars.every(validEnvVar))) fail("env_vars");
+  for (const key of ["env", "headers", "http_headers", "env_http_headers"]) {
+    if (key in server && !stringMap(server[key])) fail(key);
+  }
+  for (const key of ["enabled", "disabled", "required"]) {
+    if (key in server && typeof server[key] !== "boolean") fail(key);
+  }
+  for (const key of ["startup_timeout_sec", "tool_timeout_sec", "startup_timeout_ms"]) {
+    if (key in server && (!Number.isFinite(server[key]) || server[key] < 0)) fail(key);
+  }
+}
+
 function validateMcp(config, file) {
   if (!isRecord(config.mcpServers)) throw new Error(`mcpServers 必须是对象: ${file}`);
   for (const [name, server] of Object.entries(config.mcpServers)) {
@@ -18,20 +42,7 @@ function validateMcp(config, file) {
     if (/<your[-_][^<>]+>/i.test(JSON.stringify(server))) {
       throw new Error(`MCP ${name} 仍含模板占位符，请先填写 ${file}`);
     }
-    if (Object.hasOwn(server, "command") === Object.hasOwn(server, "url")
-        || !nonempty(server.command ?? server.url)) fail("command / url");
-    for (const key of ["args", "env_vars", "enabled_tools", "disabled_tools"]) {
-      if (key in server && !stringList(server[key])) fail(key);
-    }
-    for (const key of ["env", "headers", "http_headers", "env_http_headers"]) {
-      if (key in server && !stringMap(server[key])) fail(key);
-    }
-    for (const key of ["enabled", "disabled", "required"]) {
-      if (key in server && typeof server[key] !== "boolean") fail(key);
-    }
-    for (const key of ["startup_timeout_sec", "tool_timeout_sec", "startup_timeout_ms"]) {
-      if (key in server && (!Number.isFinite(server[key]) || server[key] < 0)) fail(key);
-    }
+    validateServerFields(server, fail);
   }
   return config;
 }
@@ -56,4 +67,4 @@ function initMcp(root, homeDir, output = console) {
   output.log("请填写占位符，删除不需要的 Server，核对可执行路径后执行 <agent> mcp。");
 }
 
-module.exports = { initMcp, validateMcp };
+module.exports = { initMcp, stringList, validateMcp, validateServerFields };

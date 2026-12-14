@@ -3,7 +3,6 @@
 const fs = require("fs");
 const path = require("path");
 const { AgentAdapter } = require("./agent-adapter");
-const { applyChanges } = require("../core/files");
 const { projectRulesContent, renderInlineRules } = require("../core/inline-rules");
 const { installProjectSupportFiles } = require("../core/project-support");
 
@@ -18,8 +17,8 @@ class KiroAdapter extends AgentAdapter {
 
   // Kiro 的 skill 扫描是 readdir(withFileTypes) + isDirectory() 过滤，
   // junction 会被判成 link 而整条跳过，因此必须落实体目录而非链接。
-  installSkillFiles() {
-    return this.installSkillsAt("Kiro", "copy");
+  installSkillFiles(options) {
+    return this.installSkillsAt("Kiro", "copy", options);
   }
 
   syncUserMcp() {
@@ -42,9 +41,7 @@ class KiroAdapter extends AgentAdapter {
 
   installProject(projectDir) {
     const { project, steeringFile, changes } = this.planProject(projectDir);
-    applyChanges(changes);
-
-    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output);
+    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output, changes);
     const legacyMcp = path.join(project, ".kiro", "settings", "mcp.json");
     if (fs.existsSync(legacyMcp)) this.warnLegacyProjectMcp([legacyMcp]);
 

@@ -110,3 +110,38 @@ for (const [label, options, polls] of [
     if (polls) assert.match(result.stderr, /https:\/\/preview\.invalid/);
   });
 }
+
+test("两个备用入口尊重真实 Git 仓库的本地排除与上级规则，非 Git 项目也排除 SQL 白名单", (t) => {
+  const { root, project } = workspace(t);
+  const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+  git("init", "-q");
+  const dir = path.join(project, "client");
+  write(path.join(project, ".gitignore"), "/client/parent-only.txt\n");
+  write(path.join(dir, ".vercelignore"), "!notes.local\n");
+  write(path.join(dir, "index.html"), "page");
+  write(path.join(root, "user-ignore"), "*.global-only\n");
+  git("config", "core.excludesFile", path.join(root, "user-ignore").replaceAll("\\", "/"));
+  write(path.join(dir, "draft.global-only"), "not public");
+  write(path.join(dir, "assets/keep file.txt"), "public");
+  for (const file of ["sql-guard.json", "notes.local", "parent-only.txt", "logs/sql-audit.log", "other/.private-data"]) {
+    write(path.join(dir, file), "fixture");
+  }
+  const exclude = git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude");
+  fs.appendFileSync(exclude, "\n/client/sql-guard.json\n/client/notes.local\n.private-data\n", "utf8");
+  git("add", "-f", "client/notes.local");
+  const before = git("status", "--short");
+  for (const entry of ["deploy.sh", "deploy-codex.sh"]) {
+    const result = run(root, entry, "project/client");
+    assert.equal(result.status, 0, result.stderr);
+    const included = contents(root);
+    assert.match(included, /keep file\.txt/);
+    assert.match(included, /index\.html/);
+    assert.doesNotMatch(included, /sql-guard|notes\.local|parent-only|audit|private-data|global-only/);
+    assert.equal(git("status", "--short"), before);
+  }
+  write(path.join(root, "plain/sql-guard.json"), "private");
+  write(path.join(root, "plain/page.html"), "public");
+  const plain = run(root, "deploy.sh", "plain");
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.doesNotMatch(contents(root), /sql-guard/);
+});

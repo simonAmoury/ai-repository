@@ -3,7 +3,7 @@
 const { isDeepStrictEqual } = require("node:util");
 const { atomicWrite, isRecord, readJsonObject, readTextIfPresent, withLock } = require("./files");
 const { findBlock, removeManagedBlock, updateManagedBlock } = require("./managed-block");
-const { parseServers, parseToml, renderMcpServers } = require("./mcp-toml");
+const { parseServers, parseToml, renderMcpServers, validateCodexServers } = require("./mcp-toml");
 
 const TOML_START = "# ai-repository:mcp:begin";
 const TOML_END = "# ai-repository:mcp:end";
@@ -41,6 +41,7 @@ function planTomlMcp(file, servers, { preserveMissing = false } = {}, source = r
   const rendered = renderMcpServers(desired, unmanaged, file);
   const content = updateManagedBlock(current, TOML_START, TOML_END, rendered.text || "# 无需生成的 MCP Server");
   const next = parseServers(content, file);
+  validateCodexServers(next, file);
   const written = Object.keys(desired).filter((name) => !rendered.skipped.includes(name)).sort();
   if (written.some((name) => !Object.hasOwn(next, name))
       || Object.keys(manual).some((name) => !isDeepStrictEqual(previous[name], next[name]))) {

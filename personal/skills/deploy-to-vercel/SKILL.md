@@ -193,7 +193,7 @@ SKILL_DIR="<directory containing this SKILL.md>"
 If unsure which applies, check with `ls "$SKILL_DIR/resources"` before running
 anything — it should list `deploy.sh`, `deploy-codex.sh` and `deploy-common.sh`.
 
-The bundled launchers require Bash, Node.js, Git, tar and curl. For a directory they honor `.gitignore` and `.vercelignore` and skip environment files, `.git`, `.vercel`, `node_modules` and symbolic links. Check the selected directory for private files before an authorized upload. A supplied `.tgz` goes through unchanged and needs its own content review. The script returns the service JSON only after an HTTPS preview responds with a final 2xx status. A rejected upload, 4xx, invalid response or timeout fails the command. Use the diagnostic preview URL for investigation and keep the claim link private.
+The bundled launchers require Bash, Node.js, Git, tar and curl. When packaging a directory, both launchers apply `.gitignore` and `.vercelignore` independently. In a Git worktree they also check parent ignore rules, `.git/info/exclude` and global Git exclusions, even for tracked files. They skip environment files, `.git`, `.vercel`, `node_modules`, `.ai-repository-local`, `sql-guard.json`, `logs/sql-audit.log` and symbolic links. Check the selected directory for private files before an authorized upload. A supplied `.tgz` goes through unchanged and needs its own content review. The script returns the service JSON only after an HTTPS preview responds with a final 2xx status. A rejected upload, 4xx, invalid response or timeout fails the command. Use the diagnostic preview URL for investigation and keep the claim link private.
 
 ---
 

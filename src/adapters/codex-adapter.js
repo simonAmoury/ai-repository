@@ -3,12 +3,13 @@
 const fs = require("fs");
 const path = require("path");
 const { AgentAdapter } = require("./agent-adapter");
-const { applyChanges } = require("../core/files");
-const { DEFAULT_DOC_BYTES, projectRulesContent, renderInlineRules } = require("../core/inline-rules");
+const { checkProjectDocuments } = require("../core/codex-documents");
+const { projectRulesContent, renderInlineRules } = require("../core/inline-rules");
 const { installProjectSupportFiles } = require("../core/project-support");
 const { TOML_START } = require("../core/user-mcp");
-const { restoreSpecKit } = require("../core/spec-kit");
-const { installCodexUserConfig } = require("../core/codex-user-config");
+const { withLock } = require("../core/files");
+const { planSpecKit } = require("../core/spec-kit");
+const { installCodexUserConfig, planCodexUserConfig, ROLES_MANIFEST } = require("../core/codex-user-config");
 
 class CodexAdapter extends AgentAdapter {
   constructor(options) {
@@ -25,8 +26,8 @@ class CodexAdapter extends AgentAdapter {
     return path.join(this.codexHome, "config.toml");
   }
 
-  installSkillFiles() {
-    return this.installSkillsAt("Codex");
+  installSkillFiles(options) {
+    return this.installSkillsAt("Codex", "link", options);
   }
 
   syncUserConfig(scope) {
@@ -34,12 +35,31 @@ class CodexAdapter extends AgentAdapter {
   }
 
   installSkills() {
-    this.syncUserConfig();
-    const result = this.installSkillFiles();
-    if (fs.existsSync(path.join(this.repository.root, "personal", "codex", "spec-kit.md"))) {
-      restoreSpecKit(result.destination, this.output, this.runSpecify);
-    }
-    return result;
+    return this.syncChanges({ skills: true, roles: true, specKit: true, restore: true });
+  }
+
+  syncChanges(scope) {
+    if (!scope.skills) return this.syncUserConfig(scope);
+    if (!scope.roles && !scope.specKit) return super.syncChanges(scope);
+    return withLock(path.join(this.codexHome, ROLES_MANIFEST), () => {
+      const files = planCodexUserConfig(this.repository.root, this.codexHome, this.output, scope);
+      const options = { names: scope.skillNames, files };
+      let official = [];
+      if (scope.restore && fs.existsSync(path.join(this.repository.root, "personal/codex/spec-kit.md"))) {
+        options.prepareExtra = (staging) => {
+          official = planSpecKit(this.skillsDirectory(), staging, this.output, this.runSpecify);
+          return official;
+        };
+      }
+      const result = this.installSkillFiles(options);
+      for (const { file, expected, content } of files) {
+        if (expected !== content) this.output.log(`Codex 用户配置已同步: ${file}`);
+      }
+      if (official.length) {
+        this.output.log(`已补齐 Spec Kit Skills: ${official.map(({ target }) => path.basename(target)).join(", ")}`);
+      }
+      return result;
+    });
   }
 
   syncUserMcp() {
@@ -69,13 +89,12 @@ class CodexAdapter extends AgentAdapter {
   installProject(projectDir) {
     const { project, agentsFile, changes } = this.planProject(projectDir);
     const { content } = changes[0];
-    const bytes = Buffer.byteLength(content);
-    if (bytes > DEFAULT_DOC_BYTES) {
-      this.output.warn?.(`AGENTS.md 共 ${bytes} 字节，超过默认 32 KiB，请精简或核对 project_doc_max_bytes。`);
+    const { issues } = checkProjectDocuments(project, this.codexHome, content);
+    if (issues.length) {
+      for (const issue of issues) this.output.warn?.(`[ERROR] ${issue} 未更改项目。`);
+      return { project, agentsFile, errors: issues.length };
     }
-    applyChanges(changes);
-
-    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output);
+    const guardFile = installProjectSupportFiles(this.repository, project, [], this.output, changes);
     const legacyConfig = path.join(project, ".codex", "config.toml");
     if (fs.existsSync(legacyConfig) && fs.readFileSync(legacyConfig, "utf8").includes(TOML_START)) {
       this.warnLegacyProjectMcp([legacyConfig]);

@@ -119,3 +119,25 @@ test("所有共享 Skill 的名称、描述和元数据可供跨工具发现", (
     assert.doesNotMatch(header[1], /^version:/m);
   }
 });
+
+test("Windows 下仅改变目录名大小写时三个客户端一次升级成功，二次同步一致", (t) => {
+  const { fixture } = require("./helpers");
+  const { repo, home, cli } = fixture(t);
+  const base = path.join(repo, "personal/skills");
+  write(path.join(base, "My-skill/SKILL.md"), "old");
+  const agents = { codex: ".agents", claude: ".claude", kiro: ".kiro" };
+  for (const agent of Object.keys(agents)) assert.equal(cli(agent, "skills").status, 0);
+  fs.renameSync(path.join(base, "My-skill"), path.join(base, "my-skill"));
+  write(path.join(base, "my-skill/SKILL.md"), "current");
+  for (const [agent, parent] of Object.entries(agents)) {
+    const dir = path.join(home, parent, "skills");
+    for (let pass = 0; pass < 2; pass++) {
+      const sync = cli(agent, "skills");
+      assert.equal(sync.status, 0, sync.stderr);
+      assert.equal(sync.stderr, "");
+      assert.ok(fs.readdirSync(dir).includes("my-skill"), agent);
+      assert.equal(read(path.join(dir, "my-skill/SKILL.md")), "current");
+      assert.deepEqual(Object.keys(JSON.parse(read(path.join(dir, MANIFEST))).skills), ["my-skill"]);
+    }
+  }
+});

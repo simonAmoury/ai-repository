@@ -4,10 +4,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
 const { mergeUserSettings, readSettings } = require("./claude-user-settings");
-const { planCodexUserConfig, ROLES_MANIFEST } = require("./codex-user-config");
+const { planCodexUserConfig } = require("./codex-user-config");
 const { statIfPresent } = require("./files");
-const { git } = require("./git-command");
-const { DEFAULT_DOC_BYTES } = require("./inline-rules");
+const { gitHooksStatus } = require("./git-hooks");
+const { checkProjectDocuments } = require("./codex-documents");
+const { parseServers, validateCodexServers } = require("./mcp-toml");
 const { checkSqlGuard } = require("./project-support");
 const { belongsToRepository, managedState, MANIFEST, readManifest, treeHash } = require("./skill-installer");
 const { SPEC_KIT_HELP, specKitStatus } = require("./spec-kit");
@@ -55,14 +56,21 @@ function checkSkills(adapter, name, report) {
 
 function checkCodex(adapter, report) {
   const root = adapter.repository.root;
-  const changes = planCodexUserConfig(root, adapter.codexHome, report);
-  const drift = changes.filter(({ file, content }) => path.basename(file) !== ROLES_MANIFEST
-    && (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null) !== content);
+  const changes = planCodexUserConfig(root, adapter.codexHome, report, { unverified: report.error });
+  const drift = changes.filter(({ expected, content }) => expected !== content);
   if (drift.length) report.error(`Codex 用户配置待同步，执行 codex skills 处理 ${drift.map((c) => path.basename(c.file)).join(", ")}`);
   const names = changes.filter((item) => item.content !== null && item.file.endsWith(".toml"))
     .map(({ file }) => path.basename(file, ".toml"));
   report.info(`Codex 托管角色 ${names.length} 个（${names.join(", ")}）`);
-  if (!fs.existsSync(path.join(root, "personal", "codex", "spec-kit.md"))) return;
+  const spec = path.join(root, "personal", "codex", "spec-kit.md");
+  if (!fs.existsSync(spec)) return;
+  const override = path.join(adapter.codexHome, "AGENTS.override.md");
+  if (fs.statSync(override, { throwIfNoEntry: false })?.isFile()) {
+    const body = fs.readFileSync(override, "utf8").replace(/\r\n/g, "\n").trim();
+    if (body && !body.includes(fs.readFileSync(spec, "utf8").replace(/\r\n/g, "\n").trim())) {
+      report.warn(`${override} 优先于用户 AGENTS.md，请核对该文件是否包含 Spec Kit 约定`);
+    }
+  }
   const { missing, custom } = specKitStatus(adapter.skillsDirectory());
   if (missing.length || custom.length || !available("specify")) {
     if (missing.length) report.error(`Spec Kit 缺少 ${missing.join(", ")}`);
@@ -74,13 +82,17 @@ function checkCodex(adapter, report) {
 
 function checkMcp(adapter, name, report) {
   const { repository } = adapter;
+  const file = adapter.userMcpFile();
+  // 自检同时核对本机正在使用的配置和下一次同步计划，允许 mcp 命令单独修复旧托管区。
+  if (name === "codex" && fs.existsSync(file)) {
+    validateCodexServers(parseServers(fs.readFileSync(file, "utf8"), file), file);
+  }
   const missing = repository.missingMcpLayers();
   if (missing.length === 2) {
     report.warn(`${name} 未配置仓库 MCP，需要时执行 mcp init 并填写 settings.json`);
     return;
   }
   const servers = repository.mcp().mcpServers;
-  const file = adapter.userMcpFile();
   const plan = name === "codex" ? planTomlMcp(file, servers, { preserveMissing: missing.length > 0 })
     : planJsonMcp(file, servers);
   if (missing.length) report.info(`${name} 仅使用已配置的层，缺少 ${missing.join(", ")} 的 settings.json`);
@@ -100,9 +112,9 @@ function checkProject(adapter, name, project, report) {
     report.error(`${name} 项目规则缺失或已过期，请执行 ${name} install "${project}"`);
   }
   if (name === "codex") {
-    const bytes = Buffer.byteLength(changes[0].expected ?? "");
-    report.info(`项目 AGENTS.md 为 ${bytes} 字节`);
-    if (bytes > DEFAULT_DOC_BYTES) report.warn("项目规则超过默认 32 KiB，请检查 project_doc_max_bytes 和上级规则占用");
+    const { bytes, parents, limit, issues } = checkProjectDocuments(project, adapter.codexHome, changes[0].expected ?? "");
+    report.info(`项目 AGENTS.md 为 ${bytes} 字节，上级 ${parents} 字节，限额 ${limit} 字节`);
+    for (const issue of issues) report.error(issue);
   }
 }
 
@@ -122,9 +134,10 @@ function doctor({ adapters, repositoryRoot, agent, project, output = console }) 
   report.info(`Node ${process.version}，仓库 ${repositoryRoot}`);
   if (!available("git")) report.warn("PATH 中未找到 git，Git Hook 与本地排除规则不可用");
   else if (fs.existsSync(path.join(repositoryRoot, ".git"))) {
-    let hooks = "";
-    try { hooks = git(repositoryRoot, ["config", "--local", "--get", "core.hooksPath"]); } catch {}
-    if (hooks !== ".githooks") report.warn("当前仓库未启用 .githooks，需要自动同步时执行 hooks install");
+    check(() => {
+      const { installed, conflict } = gitHooksStatus(repositoryRoot);
+      if (!installed) report.warn(conflict || "当前仓库未启用 .githooks，需要自动同步时执行 hooks install");
+    });
   }
   for (const name of selected) {
     if (!Object.hasOwn(adapters, name)) throw new Error(`不支持的 Agent: ${name}`);

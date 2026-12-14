@@ -8,6 +8,8 @@ tags: [mcp, user-level, adapters, cli, claude, codex, kiro]
 code_anchors:
   - path: src/core/mcp-config.js
     symbol: validateMcp
+  - path: src/core/mcp-toml.js
+    symbol: validateCodexServers
   - path: src/core/repository-config.js
     symbol: RepositoryConfig
   - path: src/core/user-mcp.js
@@ -28,7 +30,7 @@ MCP 统一为用户级，所有项目共用；`install` 不再生成任何项目
 
 `mcp init` 只补齐缺失的真实设置。个人模板提供 fastctx，公司模板提供 codegraph、mysql、mysql_qianyi。同步命令按需读取真实设置，校验结构、字段类型及占位符，支持 UTF-8 BOM。两层同名时公司优先。仅有一层时保留其他托管连接，两层齐全时按合并结果刷新 Codex 托管区。
 
-Claude 与 Kiro 的 JSON 按名称合并，保留其他键和另加的连接。Codex 使用 TOML 解析器对比写入前后配置，保留手写同名连接及表外设置，纯排版差异跳过写入。用户 MCP、角色与用户约定共用 CODEX_HOME。脚本使用同目录临时文件和同步锁，发布前复核用户文件是否已被修改。
+Claude 与 Kiro 的 JSON 按名称合并，保留其他键和另加的连接。Codex 使用 TOML 解析器对比写入前后配置，保留手写同名连接及表外设置，纯排版差异跳过写入。写入前检查最终 TOML 的传输类型和字段类型，包含手写与保留的连接。命令传输不能混入 HTTP 请求头，URL 传输不能混入本地进程参数。缺少仓库 MCP 文件时，doctor 仍会只读核对已有 Codex 连接。用户 MCP、角色与用户约定共用 CODEX_HOME。脚本使用同目录临时文件和同步锁，发布前复核用户文件是否已被修改。
 
 ## 踩过的坑 / 反复纠错点
 

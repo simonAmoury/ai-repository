@@ -198,3 +198,89 @@ test("现存同步锁拒绝并发写入，其他进程的锁与文件均保持�
   assert.equal(read(file + ".lock"), "another process");
   assert.equal(read(file), 'model = "local"');
 });
+
+test("Codex 按传输类型校验，跨类型字段拒写且 doctor 指明具体字段，其他客户端保持原语义", (t) => {
+  const { repo, home, cli } = fixture(t);
+  const file = path.join(home, ".codex/config.toml");
+  const before = '# manual\nmodel = "example"\n';
+  write(file, before);
+  const command = process.execPath;
+  const url = "https://example.invalid/mcp";
+  const config = path.join(repo, "company/mcp/settings.json");
+  const save = (demo) => write(config, JSON.stringify({ mcpServers: { demo } }));
+  assert.equal(cli("codex", "skills").status, 0);
+  for (const [transport, fields] of [
+    [{ url }, { args: ["demo"], env: { KEY: "hidden-value" }, env_vars: ["TOKEN"], cwd: "work", bearer_token: "hidden-value" }],
+    [{ command }, { headers: { X: "hidden-value" }, http_headers: {}, env_http_headers: {},
+      bearer_token: "hidden-value", bearer_token_env_var: "TOKEN", oauth_resource: "hidden-value" }],
+  ]) {
+    for (const [key, value] of Object.entries(fields)) {
+      save({ ...transport, [key]: value });
+      for (const args of [["codex", "mcp"], ["doctor", "codex"]]) {
+        const result = cli(...args);
+        assert.equal(result.status, 1, key);
+        assert.match(result.stderr, new RegExp(key));
+        assert.doesNotMatch(result.stdout + result.stderr, /hidden-value/);
+        assert.equal(read(file), before);
+      }
+    }
+  }
+  save({ command, headers: { X: "still-allowed-on-json" } });
+  for (const agent of ["claude", "kiro"]) assert.equal(cli(agent, "mcp").status, 0);
+  save({ url, bearer_token_env_var: "TOKEN", env_http_headers: { X: "DEMO" }, headers: { "Accept": "application/json" } });
+  assert.equal(cli("codex", "mcp").status, 0);
+  assert.equal(toml.parse(read(file)).mcp_servers.demo.http_headers.Accept, "application/json");
+});
+
+test("手写和部分保留的 Codex MCP 同样核对字段，缺少仓库配置也能查出错误", (t) => {
+  const { home, cli } = fixture(t);
+  const file = path.join(home, ".codex/config.toml");
+  assert.equal(cli("codex", "skills").status, 0);
+  for (const managed of [false, true]) {
+    const bad = '[mcp_servers.legacy]\nurl = "https://example.invalid"\nargs = ["sample"]\n';
+    const text = managed ? "# ai-repository:mcp:begin\n" + bad + "# ai-repository:mcp:end\n" : bad;
+    write(file, text);
+    const report = cli("doctor", "codex");
+    assert.equal(report.status, 1);
+    assert.match(report.stderr, /legacy.*args/);
+    assert.throws(() => applyTomlMcpServers(file, { custom: { command: "demo" } }, { preserveMissing: true }), /legacy.*args/);
+    assert.equal(read(file), text);
+  }
+});
+
+test("最终 Codex 配置校验手写字段的类型、超时单位和环境变量映射，不泄露参数", (t) => {
+  const { home, cli } = fixture(t);
+  const file = path.join(home, ".codex/config.toml");
+  assert.equal(cli("codex", "skills").status, 0);
+  const good = { command: process.execPath, args: ["--version"], enabled: false,
+    env_vars: ["LANG", { name: "API_KEY", source: "local" }], startup_timeout_ms: 600, tool_timeout_sec: 0.25 };
+  write(file, toml.stringify({ mcp_servers: { local: good } }));
+  assert.equal(cli("doctor", "codex").status, 0);
+  for (const [key, value] of Object.entries({ args: "hidden", env: { SECRET: true }, env_vars: [{ source: "hidden" }],
+    scopes: 1, required: "true", enabled_tools: [1], tools: ["hidden"], startup_timeout_ms: 1.5 })) {
+    const text = toml.stringify({ mcp_servers: { local: { ...good, [key]: value } } });
+    write(file, text);
+    assert.throws(() => applyTomlMcpServers(file, { other: { command: process.execPath } }), new RegExp("local.*" + key));
+    const result = cli("doctor", "codex");
+    assert.equal(result.status, 1, key);
+    assert.match(result.stderr, new RegExp("local.*" + key));
+    assert.doesNotMatch(result.stderr, /hidden|API_KEY/);
+    assert.equal(read(file), text);
+  }
+});
+
+test("doctor 能识别本机当前不可用的托管区，也允许完整的有效源修好该托管区", (t) => {
+  const { repo, home, cli } = fixture(t);
+  const file = path.join(home, ".codex/config.toml");
+  const bad = '# ai-repository:mcp:begin\n[mcp_servers.old]\ncommand="example"\nhttp_headers={}\n# ai-repository:mcp:end\n';
+  write(file, bad);
+  for (const layer of ["company", "personal"]) write(path.join(repo, layer, "mcp/settings.json"), '{"mcpServers":{}}');
+  assert.equal(cli("codex", "skills").status, 0);
+  const result = cli("doctor", "codex");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /old.*http_headers/);
+  assert.equal(read(file), bad);
+  assert.equal(cli("codex", "mcp").status, 0);
+  assert.doesNotMatch(read(file), /http_headers/);
+  assert.equal(cli("doctor", "codex").status, 0);
+});

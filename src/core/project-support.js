@@ -2,7 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { copyIfMissing, readJsonObject } = require("./files");
+const { readJsonObject, statIfPresent, withLock } = require("./files");
 const { addLocalIgnores } = require("./git-exclude");
 
 const OPERATIONS = new Set([
@@ -30,14 +30,21 @@ function checkSqlGuard(file) {
   return null;
 }
 
-function installProjectSupportFiles(repository, project, generatedFiles, output = console) {
+function installProjectSupportFiles(repository, project, generatedFiles, output = console, changes = []) {
   const guardFile = path.join(project, "sql-guard.json");
-  copyIfMissing(repository.sqlGuardTemplate(), guardFile);
-  const warning = checkSqlGuard(guardFile);
-  if (warning) output.warn?.(`${warning}。按项目规则暂停使用 SQL MCP，数据库权限需单独配置。`);
-  const generatedPatterns = generatedFiles.map((file) => path.relative(project, file).split(path.sep).join("/"));
-  addLocalIgnores(project, [...generatedPatterns, "sql-guard.json", "logs/sql-audit.log"]);
-  return guardFile;
+  const patterns = generatedFiles.map((file) => path.relative(project, file).split(path.sep).join("/"));
+  return withLock(path.join(project, ".ai-repository-install"), () => {
+    const template = repository.sqlGuardTemplate();
+    const planned = [...changes];
+    if (template && !statIfPresent(guardFile)) {
+      planned.push({ file: guardFile, expected: null, content: fs.readFileSync(template, "utf8") });
+    }
+    // 入口、白名单、排除文件共同提交，无法取得 Git 锁时不发布任何内容。
+    addLocalIgnores(project, [...patterns, "sql-guard.json", "logs/sql-audit.log"], planned);
+    const warning = checkSqlGuard(guardFile);
+    if (warning) output.warn?.(`${warning}。按项目规则暂停使用 SQL MCP，数据库权限需单独配置。`);
+    return guardFile;
+  });
 }
 
 module.exports = { checkSqlGuard, installProjectSupportFiles };

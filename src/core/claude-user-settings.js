@@ -1,6 +1,6 @@
 "use strict";
 
-const { atomicWrite, isRecord, readJsonObject, readTextIfPresent, withLock } = require("./files");
+const { applyChanges, isRecord, readJsonObject, readTextIfPresent, withLock } = require("./files");
 
 // 用户级 settings.json 由本机自行维护（含密钥、hooks、model），
 // 这里只覆盖仓库声明的托管键，其余原样保留。
@@ -25,15 +25,21 @@ function readSettings(file, source) {
   return current;
 }
 
+function planUserSettings(file, desired) {
+  const expected = readTextIfPresent(file);
+  const current = readSettings(file, expected);
+  const merged = mergeUserSettings(current, desired);
+  const changed = JSON.stringify(merged) !== JSON.stringify(current);
+  const changes = changed ? [{ file, expected, content: JSON.stringify(merged, null, 2) + "\n" }] : [];
+  return { changes, result: { file, changed, keys: managedKeys(desired) } };
+}
+
 function applyUserSettings(file, desired) {
   return withLock(file, () => {
-    const expected = readTextIfPresent(file);
-    const current = readSettings(file, expected);
-    const merged = mergeUserSettings(current, desired);
-    const changed = JSON.stringify(merged) !== JSON.stringify(current);
-    if (changed) atomicWrite(file, JSON.stringify(merged, null, 2) + "\n", { expected });
-    return { file, changed, keys: managedKeys(desired) };
+    const { changes, result } = planUserSettings(file, desired);
+    applyChanges(changes);
+    return result;
   });
 }
 
-module.exports = { applyUserSettings, managedKeys, mergeUserSettings, readSettings };
+module.exports = { applyUserSettings, planUserSettings, managedKeys, mergeUserSettings, readSettings };

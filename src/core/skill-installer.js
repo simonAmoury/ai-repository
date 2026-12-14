@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
-const { ensureDir, isRecord, readJsonObject, statIfPresent, withLock, writeText } = require("./files");
+const { applyChanges, ensureDir, isRecord, readJsonObject, readTextIfPresent, statIfPresent, withLock } = require("./files");
 
 const MANIFEST = ".ai-repository-skills.json";
 
@@ -94,12 +94,23 @@ function stageSkill(source, staged, mode) {
   return { mode: "copy", source, sha256 };
 }
 
-function planInstall(skills, destination, mode, repositoryRoot, staging) {
+function planInstall(skills, destination, mode, repositoryRoot, staging, names) {
   const previous = readManifest(destination);
   const next = { version: 1, generatedBy: "ai-repository", repositoryRoot, skills: Object.create(null) };
   const result = { linked: [], copied: [], removed: [], skipped: [], backups: [] };
+  // 通过本次生成的暂存目录检测目标卷的大小写规则，兼容大小写敏感的 Windows 目录。
+  const insensitive = fs.existsSync(path.join(destination, path.basename(staging).replace(".ai-", ".AI-")));
+  const key = (name) => insensitive ? name.toLowerCase() : name;
+  const selected = names && new Set([...names].map(key));
+  const priorNames = new Map();
+  for (const [name, record] of Object.entries(previous.skills)) {
+    if (priorNames.has(key(name))) throw new Error(`Skill 清单名称冲突: ${name}`);
+    priorNames.set(key(name), name);
+    if (selected && !selected.has(key(name))) next.skills[name] = record;
+  }
   const desired = new Map();
   for (const { name, dir } of skills) {
+    if (selected && !selected.has(key(name))) continue;
     checkName(name);
     const source = path.resolve(dir);
     const relative = path.relative(source, destination);
@@ -107,22 +118,25 @@ function planInstall(skills, destination, mode, repositoryRoot, staging) {
         || !statIfPresent(path.join(source, "SKILL.md"))?.isFile()) {
       throw new Error(`Skill 来源无效或缺少 SKILL.md: ${source}`);
     }
-    if (desired.has(name)) throw new Error(`Skill 名称重复: ${name}`);
-    desired.set(name, source);
+    if (desired.has(key(name))) throw new Error(`Skill 名称重复: ${name}`);
+    desired.set(key(name), { name, source });
   }
 
   const changes = [];
-  for (const name of new Set([...desired.keys(), ...Object.keys(previous.skills)])) {
-    const source = desired.get(name);
+  for (const id of new Set([...desired.keys(), ...priorNames.keys()])) {
+    if (selected && !selected.has(id)) continue;
+    const priorName = priorNames.get(id);
+    const { name = priorName, source } = desired.get(id) ?? {};
     const target = path.join(destination, name);
-    const prior = Object.hasOwn(previous.skills, name) ? previous.skills[name] : null;
-    const state = managedState(target, prior);
+    const original = path.join(destination, priorName ?? name);
+    const prior = priorName ? previous.skills[priorName] : null;
+    const state = managedState(original, prior);
     if (state === "conflict") {
       result.skipped.push(name);
-      if (prior) next.skills[name] = prior;
+      if (prior) next.skills[priorName] = prior;
       continue;
     }
-    if (source && state !== "absent" && prior.mode === mode) {
+    if (source && state !== "absent" && priorName === name && prior.mode === mode) {
       if (mode === "link" && pointsTo(target, source)) {
         next.skills[name] = prior;
         result.linked.push(name);
@@ -137,7 +151,7 @@ function planInstall(skills, destination, mode, repositoryRoot, staging) {
         }
       }
     }
-    const change = { target, state, prior };
+    const change = { target, original, state, prior };
     if (state !== "absent") {
       if (state === "legacy") {
         const dir = path.join(path.dirname(destination), ".ai-repository-backups", path.basename(staging));
@@ -157,32 +171,32 @@ function planInstall(skills, destination, mode, repositoryRoot, staging) {
     }
     changes.push(change);
   }
+  // 局部更新也保持与完整安装相同的记录顺序，避免只因 Hook 执行顺序而重写清单。
+  next.skills = Object.fromEntries(Object.entries(next.skills).sort(([a], [b]) => a.localeCompare(b)));
   return { changes, next, result };
 }
 
 // 所有来源验证与复制均在替换之前完成。清单最后提交，任何一步失败都逆序恢复。
-function installSkills(skills, destination, mode = "link", repositoryRoot, codexHome) {
-  const file = path.join(destination, MANIFEST);
-  return withLock(file, () => {
+function runDirectoryUpdate(destination, prepare) {
+  return withLock(path.join(destination, MANIFEST), () => {
     const staging = fs.mkdtempSync(path.join(destination, ".ai-repository-stage-"));
     const undo = [];
     let cleanup = true;
     try {
-      const { changes, next, result } = planInstall(skills, destination, mode, repositoryRoot, staging);
-      if (codexHome) next.codexHome = path.resolve(codexHome);
-      for (const { target, backup, staged, state, prior } of changes) {
-        if (state !== managedState(target, prior)) throw new Error(`同步期间目标已变化: ${target}`);
+      const { changes, files, result } = prepare(staging);
+      for (const { target, original = target, backup, staged, state, prior } of changes) {
+        if (state !== managedState(original, prior)) throw new Error(`同步期间目标已变化: ${target}`);
         if (backup) {
           ensureDir(path.dirname(backup));
-          fs.renameSync(target, backup);
-          undo.push(() => fs.renameSync(backup, target));
+          fs.renameSync(original, backup);
+          undo.push(() => fs.renameSync(backup, original));
         }
         if (staged) {
           fs.renameSync(staged, target);
           undo.push(() => fs.renameSync(target, staged));
         }
       }
-      writeText(file, JSON.stringify(next, null, 2));
+      applyChanges(files);
       return result;
     } catch (error) {
       for (const restore of undo.reverse()) {
@@ -196,4 +210,18 @@ function installSkills(skills, destination, mode = "link", repositoryRoot, codex
   });
 }
 
-module.exports = { belongsToRepository, installSkills, managedState, MANIFEST, readManifest, treeHash };
+function installSkills(skills, destination, mode = "link", repositoryRoot, codexHome, options = {}) {
+  return runDirectoryUpdate(destination, (staging) => {
+    const file = path.join(destination, MANIFEST);
+    const expected = readTextIfPresent(file);
+    const { changes, next, result } = planInstall(skills, destination, mode, repositoryRoot, staging, options.names);
+    if (codexHome) next.codexHome = path.resolve(codexHome);
+    if (options.prepareExtra) changes.push(...options.prepareExtra(staging));
+    const files = [...(options.files ?? []), { file, expected, content: JSON.stringify(next, null, 2) + "\n" }];
+    return { changes, files, result };
+  });
+}
+
+module.exports = {
+  belongsToRepository, installSkills, managedState, MANIFEST, readManifest, runDirectoryUpdate, treeHash,
+};

@@ -64,7 +64,7 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 
 前端按目标项目的框架版本和锁文件工作，后端按实际 Mapper、构建工具与事务边界验证。QA 保留 gmee-scm 主测试库与 Qianyi 测试库的只读核对约定。
 
-- `codex skills` 将六个角色同步到 `~/.codex/agents/`，把 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。先检查全部角色的 TOML、名称和必填字段。首次接管内容一致的旧文件，已有同名自定义内容会保留并提示。`.ai-repository-roles.json` 记录上次安装的角色摘要。下架只处理完全匹配的托管文件。
+- `codex skills` 将六个角色同步到 `~/.codex/agents/`，把 [Spec Kit 约定](personal/codex/spec-kit.md) 合入 `~/.codex/AGENTS.md`。先检查全部角色的 TOML、名称和必填字段。首次接管内容一致的旧文件，已有同名自定义内容会保留并提示。`.ai-repository-roles.json` 记录上次安装的角色摘要。最后一个角色下架、源目录消失时也会核对清单，只删除内容完全匹配的托管文件。若清单丢失，先用 `doctor codex` 查看差异。重跑 `codex skills` 可恢复与源文件一致的记录。无法确认归属的托管文件保留原文并提示人工核对。
 - 九个 `speckit-*` 技能缺失时，脚本在临时目录调用本机 `specify init project --integration codex --script ps --non-interactive --ignore-agent-tools`，检查生成结果后补齐缺失目录。保留同名目录和用户修改。缺少 CLI 时照常安装其他内容，安装 CLI 后重跑 `codex skills` 并用 `doctor codex` 检查。
 - 仅在目标项目首次执行具体 Spec Kit 功能工作流且缺少 `.specify` 时，按用户约定在该项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用现有配置，普通咨询无需初始化。需要 CLI 分派工作流时使用项目级 Codex 集成。
 
@@ -73,13 +73,14 @@ node scripts/ai-config.js doctor codex D:\hub\awswaf
 [个人配置](personal/README.md) 与 [公司配置](company/README.md) 共同提供共享技能。Claude 和 Codex 优先采用目录链接，权限或平台不支持时复制。Kiro 始终使用实体副本以便目录扫描。`skills` 不向项目内安装这些技能。
 
 - `.ai-repository-skills.json` 记录来源、目标模式、复制内容的 SHA-256 和仓库归属。同名自建目录、未托管链接、已改指的链接和手改副本均保留。旧版缺少摘要且内容有差异的副本先保留到技能目录同级的 `.ai-repository-backups/`，再升级。按命令输出的路径复核旧内容。
-- 安装先准备并校验新内容，再替换旧目标，最后写清单。遇到写入错误会尝试逆序回退。报告遗留锁时先确认没有运行中的同步进程，再核对具体锁文件。仓库迁移后重新运行对应的 `skills`。
-- `hooks install` 只修改本克隆的 `core.hooksPath=.githooks`，已有其他路径时保留并提示。每份克隆执行一次。提交、分支切换和合并后按变化范围同步，每个客户端必须已登记在当前仓库。自动同步失败会提示并继续 Git 操作。
+- 每个客户端先准备并校验新内容，再替换旧目标，最后写清单。同一次安装中的技能、角色、用户约定与设置遇到写入错误会逆序回退。仅修改技能目录名大小写也能在一次同步内生效。报告遗留锁时先确认没有运行中的同步进程，再核对具体锁文件。仓库迁移后重新运行对应的 `skills`。
+- `hooks install` 只修改本克隆的 `core.hooksPath=.githooks`，若已有其他生效路径（含全局或系统配置）或默认目录中有启用的 Hook，会停止登记并提示，保留原有 Hook。每份克隆执行一次。
+- 提交、切换分支和合并后，只同步本次变更涉及且已登记的内容。同名技能涉及两层目录，Claude 设置也会跨层合并。其中任一层有未提交内容时会暂缓对应项，其他无冲突的项照常处理。自动同步失败时 Git 操作可继续。整理好草稿后，可手动执行对应的 `skills`。目录链接始终指向工作区，源文件编辑会直接可见。
 
 | 变化路径 | 自动动作 |
 |---|---|
-| `company/skills/`、`personal/skills/` | 仅同步已接入客户端的共享技能 |
-| `personal/codex/agents/` | 同步已接入 Codex 的角色 |
+| `company/skills/`、`personal/skills/` | 仅同步变更的技能到已接入的客户端 |
+| `personal/codex/agents/` | 仅同步变更的角色到已接入的 Codex |
 | `personal/codex/spec-kit.md` | 同步用户级 Spec Kit 约定，不在 Hook 中运行初始化 |
 | `personal/claude/user-settings.json`、`company/claude/user-settings.json` | 仅合并已接入的 Claude 用户设置 |
 | MCP、项目规则、普通文档 | 不自动改写用户 MCP 或项目文件 |
@@ -89,10 +90,10 @@ Claude 用户设置合入 `~/.claude/settings.json`。公司层同名键优先�
 ## 项目规则与 SQL
 
 - `personal/rules/steering/`、`company/rules/steering/` 存放常用规范，`rules/hooks/*.rule.json` 转换为工具使用前后的文字规则。Codex 和 Kiro 将手写内容放在通用规范之前。详细 Java 规范及工具示例见 [engineering-conventions](personal/skills/engineering-conventions/SKILL.md)。更新源规则后重跑对应的 `install`。Kiro 自有规则还可放在同目录其他 Markdown 文件中。
-- Codex 项目文件超过默认 32 KiB 时会提示。检查上级规则占用以及 `project_doc_max_bytes`，优先把较长样例移到按需加载的参考文件。
+- `codex install` 与 `doctor codex <项目目录>` 按 [Codex 项目规则的读取顺序](https://developers.openai.com/codex/guides/agents-md/) 核对上级与当前文档的 UTF-8 字节数，默认合计上限 32 KiB。检查会考虑 `project_root_markers`、备用文件名、用户和可信目录的 `project_doc_max_bytes`。同级 `AGENTS.override.md`（包括空文件）遮挡入口、项目显式标为 `untrusted` 或额度不足时，两条命令均返回非零，安装保留原文件及信任设置。按需合并手写规则、精简内容或调整限额后再接入。启动参数和管理员配置可能影响实际加载结果，可在目标目录用 `codex debug prompt-input verify` 本地复核，避免公开完整提示词。
 - Claude 用 `@` 导入规则。跨盘保留绝对路径，含空格的路径改为内联。更新内联内容、文件清单或 Hook 后重新接入。旧版 Hook 文件仅在内容完全匹配已知生成版本时接管，手写内容通过独立托管区保留。标记重复、缺失或顺序错误时中止。
 - `sql-guard.json` 仅在缺失时从模板创建。`allowedDatabases` 填实际授权的库名，`allowedOperations` 按最小需要填写操作，例如 `["SELECT"]`。禁用未填、空白或损坏的白名单对应的 SQL 操作。连接别名不能替代库名。
-- SQL Guard 和审计规则指导 Agent 行为。真实访问控制依赖数据库账号权限及 MCP 服务端。按约定把执行记录追加到 `logs/sql-audit.log`，脱敏凭据和个人信息。在 Git 项目中这两个本机文件加入 `.git/info/exclude`，不修改项目 `.gitignore`。已被跟踪的文件需另外核查。
+- SQL Guard 和审计规则指导 Agent 行为。真实访问控制依赖数据库账号权限及 MCP 服务端。按约定把执行记录追加到 `logs/sql-audit.log`，脱敏凭据和个人信息。在 Git 项目中这两个本机文件加入 `.git/info/exclude`，不修改项目 `.gitignore`。已被跟踪的文件需另外核查。三端安装将项目入口、生成的 Hook、白名单模板及本地排除规则作为一组更新，锁冲突时不写入，写入失败时回退已提交的文件。
 
 ## MCP 与凭据
 
@@ -105,7 +106,7 @@ node scripts/ai-config.js doctor codex
 
 1. 个人模板含 `fastctx`，初始化时替换主目录占位符，请核对平台与可执行路径。公司模板含 `codegraph`、`mysql`、`mysql_qianyi`。分别填写两个数据库连接的主机、端口、用户名、密码和库名，按本机环境核对启动命令。服务可单独删除，无需注册未使用的连接。
 2. 只有 Git 忽略的 `personal/mcp/settings.json` 和 `company/mcp/settings.json` 参与实际同步。模板仅用于初始化。没有真实文件、占位符未填、字段类型错误或配置损坏时中止写入。凭据只保存在本机。
-3. Claude 和 Kiro 按 Server 名称合并 JSON，保留本机其他键及另加的 Server。仓库已下架的名称需要手动核对。Codex 只维护 `# ai-repository:mcp:begin` 与 `# ai-repository:mcp:end` 之间的配置，托管区外同名手写配置优先。仅提供一层真实配置时保留其他托管连接。两层齐全时才按合并后的列表更新整个托管区。
+3. Claude 和 Kiro 按 Server 名称合并 JSON，保留本机其他键及另加的 Server。仓库已下架的名称需要手动核对。Codex 只维护 `# ai-repository:mcp:begin` 与 `# ai-repository:mcp:end` 之间的配置，托管区外同名手写配置优先。仅提供一层真实配置时保留其他托管连接。两层齐全时才按合并后的列表更新整个托管区。Codex 还会检查合并后配置的传输类型和字段，包含手写及保留的连接。`command` 使用本地参数和环境变量，`url` 使用 HTTP 请求头等远程字段，混用时拒绝写入并报告连接名和字段。
 4. `install` 遇到旧项目级 `.mcp.json`、含历史托管区的 `.codex/config.toml` 或 `.kiro/settings/mcp.json` 只提示。项目级配置可能影响同名用户级连接，核实后再处理。MCP 更新后重启客户端。
 
 ## 记忆与验证
@@ -116,5 +117,7 @@ node scripts/ai-config.js doctor codex
 node scripts/ai-config.js memory status
 node --test tests
 ```
+
+安装 Codex CLI 和 Specify CLI 后，还可以运行 `node --test scripts/verify-codex.js`。该测试使用临时用户目录和空的 MCP 列表，通过真实 `codex debug prompt-input` 检查角色、技能、用户约定、项目首尾与 SQL 规则，复现上级文档占满额度、同级覆盖和显式不信任等情况。
 
 指定 `tests` 目录可避免旧版 Node.js 递归发现 `.ai-repository-local/` 中第三方工具自带的测试。仓库测试使用临时项目、模拟 MCP 配置和模拟部署响应。部署测试需要 Bash、Git 和 tar，Windows 可使用 Git for Windows。测试不会用真实配置访问数据库或上传项目。入口分发位于 [cli-runner.js](src/core/cli-runner.js)，三端差异位于 [adapters](src/adapters/)，离线 TOML 依赖及校验方式见 [依赖说明](src/vendor/README.md)。

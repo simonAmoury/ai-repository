@@ -55,7 +55,7 @@ function dispatchAgent({ agentName, normalizedAgent, action, args, adapters }) {
   const adapter = adapters[normalizedAgent];
   if (!Object.hasOwn(adapters, normalizedAgent)) throw new Error(`不支持的 Agent: ${agentName}（仅支持 claude、codex、kiro）`);
   if (action === "skills") adapter.installSkills();
-  else if (action === "install") adapter.installProject(args[0] || process.cwd());
+  else if (action === "install") return adapter.installProject(args[0] || process.cwd());
   else if (action === "mcp") adapter.syncUserMcp();
   else throw new Error(`不支持的操作: ${action}`);
 }
@@ -78,7 +78,7 @@ function dispatchInvocation({ agentName, action, args, adapters, repositoryRoot,
     dispatchMemory({ action, repositoryRoot, output });
     return;
   }
-  dispatchAgent({ agentName, normalizedAgent, action, args, adapters });
+  return dispatchAgent({ agentName, normalizedAgent, action, args, adapters });
 }
 
 module.exports = { dispatchInvocation, parseInvocation };

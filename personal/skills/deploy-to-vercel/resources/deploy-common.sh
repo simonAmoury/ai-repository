@@ -167,27 +167,46 @@ stage_project() {
     local -a list=(git -C "$project" --git-dir="$TEMP_DIR/list.git" --work-tree="$project"
         ls-files --others -z --exclude=node_modules/ --exclude=.git/ --exclude=.vercel/)
     "${list[@]}" --exclude-per-directory=.gitignore > "$TEMP_DIR/candidates"
-    if [[ -f "$project/.vercelignore" ]]; then
-        # Evaluate the two ignore files independently. A negation in one
-        # must not re-include a file the other explicitly excluded.
-        "${list[@]}" --exclude-from="$project/.vercelignore" > "$TEMP_DIR/vercel"
-        node -e '
-            const fs = require("node:fs");
-            const files = (file) => fs.readFileSync(file, "latin1").split("\0").filter(Boolean);
-            const allowed = new Set(files(process.argv[1]));
-            for (const name of files(process.argv[2])) {
-                if (allowed.has(name)) process.stdout.write(name + "\0", "latin1");
-            }
-        ' "$TEMP_DIR/vercel" "$TEMP_DIR/candidates" > "$TEMP_DIR/both"
-        mv -- "$TEMP_DIR/both" "$TEMP_DIR/candidates"
+    # Keep the real worktree's parent .gitignore, info/exclude and global
+    # excludes. --no-index applies the rules even to previously tracked files.
+    local parent="$project" ancestor status=0
+    : > "$TEMP_DIR/ignored"
+    while [[ ! -e "$parent/.git" && "$parent" != "/" ]]; do
+        ancestor=$(dirname -- "$parent")
+        [[ "$ancestor" != "$parent" ]] || break
+        parent="$ancestor"
+    done
+    if [[ -e "$parent/.git" ]]; then
+        git -C "$project" check-ignore --no-index --stdin -z \
+            < "$TEMP_DIR/candidates" > "$TEMP_DIR/ignored" || status=$?
+        if (( status > 1 )); then
+            echo "Cannot check local Git exclusions. Upload cancelled." >&2
+            exit 1
+        fi
     fi
+    if [[ -f "$project/.vercelignore" ]]; then
+        "${list[@]}" --exclude-from="$project/.vercelignore" > "$TEMP_DIR/vercel"
+    fi
+    # Match each independent list by raw filename bytes. A negation in
+    # .vercelignore never re-includes a file ignored by Git, or vice versa.
+    node -e '
+        const fs = require("node:fs");
+        const files = (file) => fs.readFileSync(file, "latin1").split("\0").filter(Boolean);
+        const ignored = new Set(files(process.argv[1]));
+        const allowed = fs.existsSync(process.argv[2]) ? new Set(files(process.argv[2])) : null;
+        for (const name of files(process.argv[3])) {
+            if (!ignored.has(name) && (!allowed || allowed.has(name))) {
+                process.stdout.write(name + "\0", "latin1");
+            }
+        }
+    ' "$TEMP_DIR/ignored" "$TEMP_DIR/vercel" "$TEMP_DIR/candidates" > "$TEMP_DIR/allowed"
     while IFS= read -r -d '' name; do
         case "/$name" in
-            */.git/*|*/.git|*/node_modules/*|*/.vercel/*|*/.env|*/.env.*|*/.ai-repository-local/*|*/logs/sql-audit.log) continue ;;
+            */.git/*|*/.git|*/node_modules/*|*/.vercel/*|*/.env|*/.env.*|*/.ai-repository-local/*|*/sql-guard.json|*/logs/sql-audit.log) continue ;;
         esac
         [[ -f "$project/$name" && ! -L "$project/$name" ]] || continue
         printf '%s\0' "$name"
-    done < "$TEMP_DIR/candidates" > "$TEMP_DIR/files"
+    done < "$TEMP_DIR/allowed" > "$TEMP_DIR/files"
     if [[ ! -s "$TEMP_DIR/files" ]]; then
         echo "No deployable files after applying ignore rules." >&2
         exit 1
