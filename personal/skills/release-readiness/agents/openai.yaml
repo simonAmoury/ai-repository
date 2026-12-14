@@ -1,0 +1,4 @@
+interface:
+  display_name: "发布与恢复决策"
+  short_description: "按风险核对上线依赖、放量证据、回退边界和异常后的业务恢复"
+  default_prompt: "使用 $release-readiness 核对本次变更的上线条件、停止条件和回退验证。"
