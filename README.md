@@ -95,6 +95,21 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 复杂度取决于改动影响。解释库存字段通常走轻量模式，修改跨仓扣减规则则先询问。等待选择时只做必要的只读核对。拒绝 Spec 后按标准模式继续，仍验证高风险路径。已有 `.specify/` 不会让所有新任务自动进入 Spec。
 
+### 角色如何选择工作深度
+
+主 Agent 按用户要求、风险和依赖选择角色。每个角色再按影响选择需要的检查。明确的小改动直接验证，跨模块或高风险问题才读取相应的专题资料。只要一个结论时无需整套文档。
+
+| 角色与技能 | 直接处理 | 需要深入时交接什么 |
+|---|---|---|
+| [产品](personal/skills/product-management/SKILL.md) | 已明确的单条口径 | 需求范围、决策缺口、验收样例 |
+| [后端](personal/skills/backend-delivery/SKILL.md) | 低风险局部行为 | 契约、数据口径、提交边界、兼容证据 |
+| [前端](personal/skills/frontend-delivery/SKILL.md) | 文案与局部样式 | 操作、请求、视图状态、失败恢复和页面证据 |
+| [测试](personal/skills/qa-verification/SKILL.md) | 单一断言或测试摘要 | 验收覆盖、复现数据、真实与模拟范围、复测结论 |
+| [审查](personal/skills/independent-review/SKILL.md) | 单个确定性反例 | 触发条件、影响、证据强度与修复复核 |
+| [运维](personal/skills/release-readiness/SKILL.md) | 单项只读状态核对 | 依赖顺序、放量与停止条件、数据恢复边界 |
+
+角色与配套技能随 `node scripts/ai-config.js all skills` 分发；目标项目用 `all install <项目目录>` 刷新调度规则。复用 managing-memory、engineering-conventions 和 write-online-sop，无需另外安装规格或经验管理框架。外部实践与用户案例见各技能参考页，仅用于选择验证方法，不要求业务项目采用同一技术栈。
+
 ### Product 什么时候介入
 
 [产品角色](personal/agents/product.toml) 负责业务判断。[product-management](personal/skills/product-management/SKILL.md) 提供按需读取的澄清、规则、模板和验收方法。[managing-memory](personal/skills/managing-memory/SKILL.md) 继续管理跨会话经验。两者共用现有记忆库，不增加经验提取流程。
