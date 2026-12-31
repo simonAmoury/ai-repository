@@ -1,6 +1,6 @@
 ---
 name: development-orchestration
-description: 仅供主 Agent 协调多角色研发、处理跨端契约变更、续做已有 Spec 或核实修复后的交付证据。复用已有设计、任务与验收编号。子 Agent、简单问答、单项委派、等待模式确认时跳过。
+description: 仅供主 Agent 协调多角色研发、处理跨端契约变更、续做已有 Spec 或核实修复后的交付证据。复用已有设计、任务与验收编号。子 Agent、简单问答、普通单项委派和等待模式确认时跳过。
 ---
 
 # 主 Agent 协调研发

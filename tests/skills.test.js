@@ -6,7 +6,35 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { workspace, write, read, repositoryRoot } = require("./helpers");
-const { MANIFEST, installSkills } = require("../src/core/skill-installer");
+const { MANIFEST, belongsToRepository, installSkills } = require("../src/core/skill-installer");
+
+test("旧清单只继承同仓库且有明确登记的 Codex 目录，拒绝相对根路径", (t) => {
+  const { root, home } = workspace(t);
+  const dest = path.join(home, "skills");
+  const file = path.join(dest, MANIFEST);
+  const first = path.join(home, "first");
+  const second = path.join(home, "second");
+  const source = path.join(root, "personal/skills/demo");
+  write(path.join(source, "SKILL.md"), "demo");
+  const legacy = {
+    version: 1, generatedBy: "ai-repository", skills: { demo: { mode: "copy", source } },
+  };
+  write(file, JSON.stringify(legacy));
+  assert.equal(belongsToRepository(dest, root, first), false);
+  assert.equal(belongsToRepository(dest, root), true);
+  write(file, JSON.stringify({ ...legacy, codexHome: first }));
+  assert.equal(belongsToRepository(dest, root, first), true);
+  installSkills([{ name: "demo", dir: source }], dest, "copy", root, second);
+  assert.deepEqual(JSON.parse(read(file)).codexHomes, [first, second]);
+  assert.equal(belongsToRepository(dest, root, first), true);
+  assert.equal(belongsToRepository(dest, root, second), true);
+  assert.equal(belongsToRepository(dest, root), false);
+  assert.equal(belongsToRepository(dest, path.join(root, "other"), first), false);
+  write(file, JSON.stringify({ ...legacy, codexHome: first, repositoryRoot: "." }));
+  const before = read(file);
+  assert.throws(() => installSkills([], dest, "copy", root, second), /仓库目录无效/);
+  assert.equal(read(file), before);
+});
 
 function setup(t) {
   const { home, root } = workspace(t);

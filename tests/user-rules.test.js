@@ -61,7 +61,8 @@ test("空白源不能清除历史指令，修复空白后一次写入同文件�
   const { repo, home, cli } = fixture(t);
   write(path.join(repo, memory), "MEMORY");
   write(path.join(repo, workflow), "FLOW");
-  assert.equal(cli("all", "skills").status, 0);
+  const install = cli("all", "skills");
+  assert.equal(install.status, 0, install.stderr);
   const before = treeHash(home);
   fs.unlinkSync(path.join(repo, memory));
   write(path.join(repo, workflow), " \r\n");
@@ -72,7 +73,8 @@ test("空白源不能清除历史指令，修复空白后一次写入同文件�
     assert.equal(treeHash(home), before);
   }
   write(path.join(repo, workflow), "FLOW_V2");
-  assert.equal(cli("all", "skills").status, 0);
+  const refresh = cli("all", "skills");
+  assert.equal(refresh.status, 0, refresh.stderr);
   for (const file of [".codex/AGENTS.md", ".claude/CLAUDE.md", ".kiro/steering/ai-repository-workflow.md"]) {
     const text = read(path.join(home, file));
     assert.doesNotMatch(text, /MEMORY/);

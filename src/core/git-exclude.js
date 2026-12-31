@@ -1,8 +1,9 @@
 "use strict";
 
-const path = require("path");
+const fs = require("node:fs");
+const path = require("node:path");
 const { withLock, applyChanges, readTextIfPresent, statIfPresent } = require("./files");
-const { git } = require("./git-command");
+const { git, gitMatches } = require("./git-command");
 
 function findGitExclude(projectDir) {
   try {
@@ -24,7 +25,35 @@ function findGitExclude(projectDir) {
   }
 }
 
-function addLocalIgnores(projectDir, patterns, projectChanges = []) {
+function isIgnored(projectDir, file, { noIndex = false } = {}) {
+  return gitMatches(projectDir, ["check-ignore", "-q", ...(noIndex ? ["--no-index"] : []), "--", file]);
+}
+
+function hasTrackedPath(projectDir, name, ignoreCase = ignoresCase(projectDir)) {
+  // 在大小写不敏感的工作树中，普通路径参数可能漏掉仅存于索引的 Spec/。
+  const magic = ignoreCase ? ":(icase,literal)" : ":(literal)";
+  return gitMatches(projectDir, ["ls-files", "--error-unmatch", "--", magic + name]);
+}
+
+function ignoresCase(projectDir) {
+  return git(projectDir, ["config", "--type=bool", "--default=false", "--get", "core.ignorecase"]) === "true";
+}
+
+// 本地排除也会隐藏将来新增的源码。仅为未占用的目录添加整目录规则。
+function unusedDirectories(projectDir, directories, output) {
+  if (!directories.length) return [];
+  const ignoreCase = ignoresCase(projectDir);
+  return directories.filter((name) => {
+    const dir = path.join(projectDir, name);
+    const stat = statIfPresent(dir);
+    const empty = !stat || (stat.isDirectory() && !fs.readdirSync(dir).length);
+    if (empty && !hasTrackedPath(projectDir, name, ignoreCase)) return true;
+    output.warn?.(`${name}/ 已有内容、路径冲突或存在跟踪记录，未新增整目录排除。写入前请单独核对具体产物。`);
+    return false;
+  });
+}
+
+function addLocalIgnores(projectDir, patterns, projectChanges = [], { directories = [], output = console } = {}) {
   const excludeFile = findGitExclude(projectDir);
   if (!excludeFile) {
     applyChanges(projectChanges);
@@ -33,12 +62,14 @@ function addLocalIgnores(projectDir, patterns, projectChanges = []) {
   const root = git(projectDir, ["rev-parse", "--show-toplevel"]);
   const prefix = path.relative(root, projectDir).split(path.sep).join("/");
   const escaped = prefix.replace(/[*?[\]\\]/g, (char) => "\\" + char);
-  const scoped = prefix ? patterns.map((pattern) => "/" + escaped + "/" + pattern.replace(/^\//, "")) : patterns;
+  const scope = (pattern) => prefix ? "/" + escaped + "/" + pattern.replace(/^\//, "") : pattern;
   return withLock(excludeFile, () => {
     const expected = readTextIfPresent(excludeFile);
     const existing = expected ?? "";
     const known = new Set(existing.split(/\r?\n/));
-    const missing = [...new Set(scoped)].filter((pattern) => !known.has(pattern));
+    const missing = [...new Set(patterns.map(scope))].filter((pattern) => !known.has(pattern));
+    const pending = directories.filter((name) => !known.has(scope(`/${name}/`)));
+    for (const name of unusedDirectories(projectDir, pending, output)) missing.push(scope(`/${name}/`));
     if (!missing.length) {
       applyChanges(projectChanges);
       return true;
@@ -51,4 +82,4 @@ function addLocalIgnores(projectDir, patterns, projectChanges = []) {
   });
 }
 
-module.exports = { addLocalIgnores, findGitExclude };
+module.exports = { addLocalIgnores, findGitExclude, isIgnored, hasTrackedPath };

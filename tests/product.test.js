@@ -16,6 +16,7 @@ test("三端安装 Product 时保留完整指令、按需参考文件和已有�
   }
   const expected = parseToml(read(path.join(repo, role))).developer_instructions;
   assert.ok(expected.includes(skill));
+  assert.match(expected, /PRD.*原型图.*流程图或状态图/);
   const result = cli("all", "skills");
   assert.equal(result.status, 0, result.stderr);
   const installed = [
@@ -28,6 +29,10 @@ test("三端安装 Product 时保留完整指令、按需参考文件和已有�
     const base = path.join(home, client, "skills");
     assert.ok(fs.existsSync(path.join(base, "managing-memory/SKILL.md")));
     const content = read(path.join(base, skill, "SKILL.md"));
+    assert.match(content, /PRD.*原型图/);
+    const template = read(path.join(base, skill, "references/deliverables.md"));
+    assert.match(template, /嵌入关键页面原型图/);
+    assert.match(template, /无界面.*流程图或状态图/);
     const links = [...content.matchAll(/\]\((references\/[^)]+\.md)\)/g)].map(m => m[1]);
     const files = fs.readdirSync(path.join(repo, "personal/skills", skill, "references"));
     assert.ok(files.length);

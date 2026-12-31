@@ -23,10 +23,19 @@ function readManifest(destination) {
       || (value.generatedBy && value.generatedBy !== "ai-repository")) {
     throw new Error(`无法识别 Skill 安装清单: ${file}`);
   }
+  const validPath = (dir) => typeof dir === "string" && path.isAbsolute(dir) && !dir.includes("\0");
+  if ("repositoryRoot" in value && !validPath(value.repositoryRoot)) {
+    throw new Error(`Skill 清单的仓库目录无效: ${file}`);
+  }
+  if (("codexHome" in value && !validPath(value.codexHome))
+      || ("codexHomes" in value && (!Array.isArray(value.codexHomes) || !value.codexHomes.every(validPath)
+        || !value.codexHomes.includes(value.codexHome)))) {
+    throw new Error(`Skill 清单的 Codex 目录登记无效: ${file}`);
+  }
   for (const [name, entry] of Object.entries(value.skills)) {
     checkName(name);
     if (!isRecord(entry) || !["link", "copy"].includes(entry.mode)
-        || typeof entry.source !== "string" || !path.isAbsolute(entry.source)
+        || !validPath(entry.source)
         || ("sha256" in entry && !/^[a-f0-9]{64}$/.test(entry.sha256))) {
       throw new Error(`Skill 清单记录无效: ${file} (${name})`);
     }
@@ -34,15 +43,24 @@ function readManifest(destination) {
   return value;
 }
 
-function belongsToRepository(destination, root, codexHome) {
-  const manifest = readManifest(destination);
+function registeredHomes(manifest) {
+  return manifest.codexHomes ?? (manifest.codexHome ? [manifest.codexHome] : []);
+}
+
+function matchesRepository(manifest, root) {
   if (manifest.generatedBy !== "ai-repository") return false;
-  if (manifest.codexHome && (!codexHome || path.relative(codexHome, manifest.codexHome))) return false;
   if (manifest.repositoryRoot) return path.relative(root, manifest.repositoryRoot) === "";
   // 接受旧版清单时，至少有一个来源，并且每条记录均指向本仓库。
   const entries = Object.entries(manifest.skills);
   return entries.length > 0 && entries.every(([name, { source }]) =>
     ["personal", "company"].some((layer) => !path.relative(path.join(root, layer, "skills", name), source)));
+}
+
+function belongsToRepository(destination, root, codexHome) {
+  const manifest = readManifest(destination);
+  if (!matchesRepository(manifest, root)) return false;
+  const homes = registeredHomes(manifest);
+  return codexHome ? homes.some((home) => !path.relative(codexHome, home)) : !homes.length;
 }
 
 function treeHash(dir) {
@@ -173,7 +191,7 @@ function planInstall(skills, destination, mode, repositoryRoot, staging, names) 
   }
   // 局部更新也保持与完整安装相同的记录顺序，避免只因 Hook 执行顺序而重写清单。
   next.skills = Object.fromEntries(Object.entries(next.skills).sort(([a], [b]) => a.localeCompare(b)));
-  return { changes, next, result };
+  return { changes, previous, next, result };
 }
 
 // 所有来源验证与复制均在替换之前完成。清单最后提交，任何一步失败都逆序恢复。
@@ -214,8 +232,15 @@ function installSkills(skills, destination, mode = "link", repositoryRoot, codex
   return runDirectoryUpdate(destination, (staging) => {
     const file = path.join(destination, MANIFEST);
     const expected = readTextIfPresent(file);
-    const { changes, next, result } = planInstall(skills, destination, mode, repositoryRoot, staging, options.names);
-    if (codexHome) next.codexHome = path.resolve(codexHome);
+    const { changes, previous, next, result } = planInstall(skills, destination, mode, repositoryRoot, staging, options.names);
+    if (codexHome) {
+      // 多个 CODEX_HOME 共用用户技能。只保留同仓库显式接入的目录，不遍历其他目录写入。
+      next.codexHome = path.resolve(codexHome);
+      if (repositoryRoot && matchesRepository(previous, repositoryRoot)) {
+        const others = registeredHomes(previous).filter((home) => path.relative(next.codexHome, home));
+        if (others.length) next.codexHomes = [...others, next.codexHome].sort();
+      }
+    }
     const prepared = options.prepareExtra?.(staging);
     const extra = Array.isArray(prepared) ? { changes: prepared } : prepared;
     if (extra) changes.push(...extra.changes);

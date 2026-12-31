@@ -11,7 +11,7 @@ const { gitHooksStatus } = require("./git-hooks");
 const { mainRepositoryRoot } = require("./memory-store");
 const { checkProjectDocuments } = require("./codex-documents");
 const { parseServers, validateCodexServers } = require("./mcp-toml");
-const { checkSqlGuard } = require("./project-support");
+const { checkArtifactIgnores, checkSqlGuard } = require("./project-support");
 const { belongsToRepository, managedState, MANIFEST, readManifest, treeHash } = require("./skill-installer");
 const { specKitHelp, specKitStatus } = require("./spec-kit");
 const { planJsonMcp, planTomlMcp } = require("./user-mcp");
@@ -27,6 +27,21 @@ function available(command) {
       return fs.statSync(file).isFile();
     } catch { return false; }
   }));
+}
+
+// 仅按目录枚举会漏掉整份未带到新电脑的技能。自定义规则未引用时不强制安装。
+function checkWorkflowSkills(repository, report) {
+  const skills = new Set(repository.skills().map(({ name }) => name));
+  for (const rule of USER_RULES) {
+    const source = path.join(repository.root, rule.source);
+    if (!statIfPresent(source)) continue;
+    const body = fs.readFileSync(source, "utf8");
+    for (const name of ["development-orchestration", "managing-memory", "slidev"]) {
+      if (body.includes("`" + name + "`") && !skills.has(name)) {
+        report.error(`${rule.label}引用的技能 ${name} 缺少仓库源目录，请先恢复来源再同步`);
+      }
+    }
+  }
 }
 
 function checkSkills(adapter, name, report) {
@@ -169,6 +184,7 @@ function doctor({ adapters, repositoryRoot, agent, project, output = console }) 
   for (const name of selected) {
     if (!Object.hasOwn(adapters, name)) throw new Error(`不支持的 Agent: ${name}`);
     const adapter = adapters[name];
+    if (name === selected[0]) check(() => checkWorkflowSkills(adapter.repository, report));
     check(() => checkSkills(adapter, name, report));
     check(() => checkUserConfig(adapter, name, report));
     check(() => checkSpecKit(adapter, name, report));
@@ -182,6 +198,7 @@ function doctor({ adapters, repositoryRoot, agent, project, output = console }) 
     if (project) check(() => checkProject(adapter, name, project, report));
   }
   if (project) {
+    check(() => checkArtifactIgnores(project, report));
     const issue = checkSqlGuard(path.resolve(project, "sql-guard.json"));
     if (issue) report.warn(`${issue}。按项目约定暂停使用 SQL MCP。`);
     else report.info("项目 SQL 白名单结构有效，数据库授权需独立核对");

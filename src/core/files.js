@@ -36,16 +36,36 @@ function statIfPresent(file) {
   return fs.lstatSync(file, { throwIfNoEntry: false });
 }
 
-// 先在目标目录落盘，再一次性发布。独占创建时使用硬链接避免覆盖并发创建的文件。
-function atomicWrite(file, content, { exclusive = false, expected } = {}) {
+// Windows 上文件短暂被占用时，原子替换可能返回 EPERM 或 EBUSY。重试前确认目标没有被他人改写。
+function publishFile(temp, file, original) {
+  const delays = [25, 50, 100, 200, 400, 800, 1000];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (attempt > 0) {
+        const current = statIfPresent(file);
+        const unchanged = original ? current?.isFile() && fs.readFileSync(file).equals(original) : !current;
+        if (!unchanged) throw new Error(`同步期间配置已变化: ${file}`);
+      }
+      return fs.renameSync(temp, file);
+    } catch (error) {
+      if (process.platform !== "win32" || !["EPERM", "EBUSY"].includes(error.code) || attempt >= delays.length) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
+    }
+  }
+}
+
+// 先在同目录写完临时文件。首次创建必须排他，已有文件用同卷重命名替换。
+function atomicWrite(file, content, { exclusive = false, expected, onPublished } = {}) {
   ensureDir(path.dirname(file));
   const stat = statIfPresent(file);
   if (stat && exclusive) return false;
   if (stat && !stat.isFile()) throw new Error(`拒绝替换链接或非普通文件: ${file}`);
   const data = Buffer.from(content);
-  if (stat && fs.readFileSync(file).equals(data)) return false;
+  const original = stat && fs.readFileSync(file);
+  if (original?.equals(data)) return false;
   const temp = file + "." + randomUUID() + ".tmp";
   const fd = fs.openSync(temp, "wx", 0o600);
+  let failure;
   try {
     try {
       fs.writeFileSync(fd, data);
@@ -58,14 +78,24 @@ function atomicWrite(file, content, { exclusive = false, expected } = {}) {
       const current = statIfPresent(file) ? fs.readFileSync(file, "utf8") : null;
       if (current !== expected) throw new Error(`同步期间配置已变化: ${file}`);
     }
-    if (exclusive) fs.linkSync(temp, file);
-    else fs.renameSync(temp, file);
+    if (!exclusive) publishFile(temp, file, original);
+    // 本机 Windows 用硬链接新建的配置，后续 Git 钩子替换时可能持续遇到 EPERM。
+    else if (process.platform === "win32") fs.copyFileSync(temp, file, fs.constants.COPYFILE_EXCL);
+    else fs.linkSync(temp, file);
+    // 新文件创建成功即已发布。临时文件清理失败时，事务也需要回退这一次写入。
+    onPublished?.();
     return true;
   } catch (error) {
     if (exclusive && error.code === "EEXIST") return false;
+    failure = error;
     throw error;
   } finally {
-    if (statIfPresent(temp)) fs.unlinkSync(temp);
+    try {
+      if (statIfPresent(temp)) fs.unlinkSync(temp);
+    } catch (cleanup) {
+      if (!failure) throw cleanup;
+      throw new AggregateError([failure, cleanup], `${failure.message}。临时文件清理失败: ${temp}`);
+    }
   }
 }
 
@@ -100,11 +130,14 @@ function applyChanges(changes) {
       const { file, content, before } = change;
       const current = statIfPresent(file) ? fs.readFileSync(file, "utf8") : null;
       if (current !== before) throw new Error(`同步期间配置已变化: ${file}`);
-      if (content === null) fs.unlinkSync(file);
-      else if (!atomicWrite(file, content, { exclusive: before === null, expected: before })) {
+      if (content === null) {
+        fs.unlinkSync(file);
+        applied.push(change);
+      } else if (!atomicWrite(file, content, {
+        exclusive: before === null, expected: before, onPublished: () => applied.push(change),
+      })) {
         throw new Error(`配置已由其他程序创建: ${file}`);
       }
-      applied.push(change);
     }
   } catch (error) {
     const failed = [];
@@ -113,7 +146,7 @@ function applyChanges(changes) {
         const current = statIfPresent(file) ? fs.readFileSync(file, "utf8") : null;
         if (current !== content) failed.push(file);
         else if (before === null) fs.unlinkSync(file);
-        else atomicWrite(file, before);
+        else if (!atomicWrite(file, before, { expected: content, exclusive: content === null })) failed.push(file);
       } catch { failed.push(file); }
     }
     if (failed.length) throw new Error(`部分文件未能回退，请检查: ${failed.join(", ")}`, { cause: error });

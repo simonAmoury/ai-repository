@@ -35,7 +35,7 @@ function specKitInstructions(root, client) {
       .replaceAll("ai-config.js codex skills", "ai-config.js {{client}} skills")
       .replaceAll("project's Codex integration", "project's {{integration}} integration");
   const body = template.replaceAll("{{invocation}}", () => invocation)
-    .replaceAll("{{promptAlias}}", client === "kiro" ? " or a `/speckit.*` CLI prompt" : "")
+    .replaceAll("{{promptAlias}}", client === "kiro" ? "或 `/speckit.*` CLI 提示词" : "")
     .replaceAll("{{client}}", client)
     .replaceAll("{{integration}}", client === "codex" ? "Codex" : integration);
   return { source, body };

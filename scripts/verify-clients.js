@@ -21,9 +21,12 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
   assert.deepEqual(fs.readdirSync(path.join(repo, "personal/agents")).filter((n) => n.endsWith(".toml")).sort(),
     roles.map((n) => n + ".toml"));
   const coordinator = "development-orchestration";
+  for (const skill of [coordinator, "managing-memory", "slidev"]) {
+    assert.ok(skills.some(({ name }) => name === skill), "工作流依赖的技能缺失 " + skill);
+  }
   const workflow = read(path.join(repo, "personal/rules/steering/agent-workflow.md")).trim().replace(/\r\n/g, "\n");
   const memory = read(path.join(repo, "personal/rules/steering/memory-sync.md")).trim().replace(/\r\n/g, "\n");
-  for (const marker of [coordinator, "`spawn_agent`", "`agent_type`", "`Agent`", "`subagent_type`", "`subagent`", "`use_subagent`"]) {
+  for (const marker of [coordinator, "`slidev`", "main/docs/presentation/", "`spawn_agent`", "`agent_type`", "`Agent`", "`subagent_type`", "`subagent`", "`use_subagent`"]) {
     assert.ok(workflow.includes(marker), "协作规则缺少 " + marker);
   }
   const fixtureMcp = { mcpServers: { fixture: { command: process.execPath, args: ["--version"] } } };
@@ -66,12 +69,15 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
       const globalRules = client === "kiro" ? read(at(`.kiro/steering/ai-repository-${scope}.md`)) : instructions;
       assert.equal(globalRules.replace(/\r\n/g, "\n").split(source).length, 2, `${client} 应只包含一份 ${scope}`);
     }
-    const main = at(path.join(dir, coordinator));
-    const entry = read(path.join(main, "SKILL.md"));
-    assert.ok(entry.split(/\r?\n/).includes("name: " + coordinator));
-    const references = new Set(Array.from(entry.matchAll(/\]\(references\/([^)]+)\)/g), (m) => m[1]));
-    assert.deepEqual(references, new Set(fs.readdirSync(path.join(main, "references"))));
-    for (const file of references) assert.ok(read(path.join(main, "references", file)).trim());
+    for (const skill of [coordinator, "slidev"]) {
+      const main = at(path.join(dir, skill));
+      const entry = read(path.join(main, "SKILL.md"));
+      assert.ok(entry.split(/\r?\n/).includes("name: " + skill));
+      const references = new Set(Array.from(entry.matchAll(/\]\(references\/([^#)]+)(?:#[^)]*)?\)/g), (m) => m[1]));
+      assert.deepEqual(references, new Set(fs.readdirSync(path.join(main, "references"))));
+      if (skill === "slidev") assert.ok(references.has("core-exporting.md"));
+      for (const file of references) assert.ok(read(path.join(main, "references", file)).trim());
+    }
     for (const { name, dir: source } of skills) assert.equal(treeHash(at(path.join(dir, name))), treeHash(source));
     const resolver = at(path.join(dir, "managing-memory/resources/resolve-memory-root.js"));
     const root = execFileSync(process.execPath, [resolver], { env, cwd: project, encoding: "utf8" }).trim();
@@ -118,4 +124,40 @@ test("换机实测三端的六个角色、主 Agent 协作、技能、Spec Kit�
   assert.equal(treeHash(skill), hash);
   assert.equal(read(prompt), "# custom prompt");
   run(0, "doctor", "all", project);
+});
+
+test("Windows 下实际 Specify 模板按指针续做新旧规格，临时环境变量不改指针或任务", {
+  skip: process.platform !== "win32",
+}, (t) => {
+  const { project, env, run } = clientFixture(t);
+  const at = (...parts) => path.join(project, ...parts);
+  const call = (exe, args, vars = {}) => execFileSync(exe, args, {
+    cwd: project, env: { ...env, ...vars }, encoding: "utf8", windowsHide: true, timeout: 60000, stdio: "pipe",
+  }).trim();
+  const git = (...args) => call("git", args);
+  git("config", "user.name", "Local Test");
+  git("config", "user.email", "local@example.invalid");
+  git("config", "core.hooksPath", ".no-hooks");
+  run(0, "all", "install", project);
+  assert.ok(!fs.existsSync(at(".specify")));
+  const name = "spec/spec-order-export";
+  const old = "specs/001-old";
+  for (const file of [name + "/spec.md", ".specify/feature.json", name + "/.agent-artifacts/qa/test/demo.log"]) {
+    git("check-ignore", "-q", "--", file);
+  }
+  call("specify", ["init", "--here", "--integration", "none", "--script", "ps", "--non-interactive", "--force"]);
+  const resolve = (vars) => JSON.parse(call("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+    "Bypass", "-File", at(".specify/scripts/powershell/check-prerequisites.ps1"), "-Json", "-PathsOnly"], vars)).FEATURE_DIR;
+  for (const dir of [name, old]) {
+    write(at(dir, "spec.md"), "# Demo");
+    write(at(dir, "tasks.md"), "- [ ] T004");
+  }
+  for (const [primary, other] of [[name, old], [old, name]]) {
+    write(at(".specify/feature.json"), JSON.stringify({ custom: "keep", feature_directory: primary }));
+    const before = treeHash(project);
+    assert.equal(path.relative(at(primary), resolve()), "");
+    assert.equal(path.relative(at(other), resolve({ SPECIFY_FEATURE_DIRECTORY: other })), "");
+    assert.equal(path.relative(at(primary), resolve()), "");
+    assert.equal(treeHash(project), before);
+  }
 });

@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
-const { execFileSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const { fixture, write, read, runCli } = require("./helpers");
 
 function setup(t) {
@@ -13,9 +13,15 @@ function setup(t) {
   const codex = path.join(home, ".codex");
   const env = { ...process.env, AI_CONFIG_HOME: home, HOME: home, USERPROFILE: home, CODEX_HOME: codex,
     GIT_CONFIG_GLOBAL: global, GIT_CONFIG_NOSYSTEM: "1" };
-  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=Tester",
-    "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args],
-  { env, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...args) => {
+    const result = spawnSync("git", ["-C", repo, "-c", "user.name=Tester", "-c", "user.email=test@example.invalid",
+      "-c", "commit.gpgsign=false", ...args], { env, encoding: "utf8", timeout: 60000, stdio: "pipe" });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    // post-commit 等钩子不会改变 Git 退出码，保留真正的同步失败原因。
+    assert.doesNotMatch(result.stderr, /用户配置自动同步失败/);
+    return result.stdout.trim();
+  };
   const cli = (...args) => runCli(repo, home, args, env);
   const succeed = (...args) => {
     const result = cli(...args);

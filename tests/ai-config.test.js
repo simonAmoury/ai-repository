@@ -127,9 +127,12 @@ test("Codex 适配生成 AGENTS.md 与用户级 Skills，不生成项目 MCP", (
   assert.match(first, /ai-repository:begin/);
   assert.match(first, /全部都用中文提问、回答我/);
   assert.match(first, /MySQL SQL Guard/);
-  for (const area of ["test", "docs"]) {
-    const file = `.agent-artifacts/${area}/run/qa/output.md`;
+  for (const area of ["scripts", "tmp", "test", "docs"]) {
+    const file = `.agent-artifacts/20261229-run/qa/${area}/output.md`;
     assert.equal(git(project, "check-ignore", file, "nested/" + file, area + "/source.md"), file);
+  }
+  for (const file of ["spec/spec-export/spec.md", "spec/spec-export/contracts/api.json", ".specify/feature.json"]) {
+    assert.equal(git(project, "check-ignore", file, "nested/" + file, "specs/001-old/spec.md", "src/main.js"), file);
   }
   assert.equal(fs.existsSync(path.join(project, ".codex", "config.toml")), false);
 
@@ -170,14 +173,23 @@ test("codex skills 在新机器安装原有角色、reviewer 和 Spec Kit 用户
       [`# ai-repository:${name}:begin`, source.replace(/\r\n/g, "\n").trim(), `# ai-repository:${name}:end`].join("\n"));
     assert.ok(role.includes(`name = "${name}"`));
     assert.match(role, /^developer_instructions\s*=\s*"""/m);
-    for (const area of ["test", "docs"]) {
-      assert.ok(role.includes(`.agent-artifacts/${area}/<任务>/${name}/`));
+    for (const area of ["scripts", "tmp", "test", "docs"]) {
+      assert.ok(role.includes(area + "/"));
     }
+    assert.ok(role.includes(`<任务根目录>/${name}/`));
+    assert.ok(role.includes("只读时不写临时文件"));
     roles.set(filename, role);
   }
   const instructionsFile = path.join(codexHome, "AGENTS.md");
   const instructions = fs.readFileSync(instructionsFile, "utf8");
   assert.match(roles.get("qa.toml"), /mysql_qianyi/);
+  assert.match(roles.get("qa.toml"), /sql-guard\.json.*实际库名/);
+  assert.ok(instructions.includes(".agent-artifacts/<日期-任务短名>/"));
+  assert.ok(instructions.includes("spec/spec-<需求短名>/.agent-artifacts/"));
+  assert.ok(instructions.includes("git check-ignore -q -- <文件>"));
+  assert.match(instructions, /只读分析不初始化/);
+  assert.ok(instructions.includes("SPECIFY_FEATURE_DIRECTORY=spec/spec-<需求短名>"));
+  assert.ok(instructions.includes('{"feature_directory":"spec/spec-order-export"}'));
   assert.match(instructions, /specify init --here --integration none --script ps --non-interactive --force/);
   assert.equal(fs.existsSync(path.join(project, ".specify")), false);
 

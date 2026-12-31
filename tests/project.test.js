@@ -4,11 +4,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { fixture, workspace, write, read, repositoryRoot } = require("./helpers");
 const { RULES_START, RULES_END, renderInlineRules } = require("../src/core/inline-rules");
 const { updateManagedBlock } = require("../src/core/managed-block");
 const { RepositoryConfig } = require("../src/core/repository-config");
-const { checkSqlGuard } = require("../src/core/project-support");
+const { checkArtifactIgnores, checkSqlGuard } = require("../src/core/project-support");
 const { ClaudeAdapter, relativeImport } = require("../src/adapters/claude-adapter");
 const { KiroAdapter } = require("../src/adapters/kiro-adapter");
 const { CodexAdapter } = require("../src/adapters/codex-adapter");
@@ -123,7 +124,7 @@ test("三端接入均检查白名单，保持无效或定制文件原文，仅�
 
 test("Git 子目录中的审计日志仅在目标项目被排除，路径中的方括号按字面量处理", (t) => {
   const { project, home } = workspace(t);
-  const git = (...args) => require("node:child_process").execFileSync("git", ["-C", project, ...args],
+  const git = (...args) => execFileSync("git", ["-C", project, ...args],
     { encoding: "utf8", stdio: "pipe" }).trim().replace(/\r\n/g, "\n");
   git("init");
   const sub = "packages/a [v1]";
@@ -132,12 +133,76 @@ test("Git 子目录中的审计日志仅在目标项目被排除，路径中的�
   const adapter = new CodexAdapter({ repository, homeDir: home, output });
   adapter.installProject(dir);
   adapter.installProject(dir);
-  for (const name of ["sql-guard.json", "logs/sql-audit.log", ".agent-artifacts/test/run/qa/result.json",
-    ".agent-artifacts/docs/run/product/plan.md"]) {
+  for (const name of ["sql-guard.json", "logs/sql-audit.log", ".agent-artifacts/run/qa/test/result.json",
+    ".agent-artifacts/run/product/docs/plan.md", "spec/spec-export/spec.md",
+    "spec/spec-export/.agent-artifacts/main/scripts/check.ps1", ".specify/feature.json"]) {
     const match = git("check-ignore", sub + "/" + name, "packages/a v/" + name, "packages/sibling/" + name);
     assert.equal(match, sub + "/" + name);
   }
   assert.ok(!fs.existsSync(path.join(project, ".gitignore")));
+});
+
+test("接入不隐藏现有业务测试、项目模板和索引里尚未提交的文件，仅在空目录添加整目录排除", (t) => {
+  const { project, home } = workspace(t);
+  const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8", stdio: "pipe" });
+  git("init", "-q");
+  const manual = "# 手写规则\n/tmp/\n";
+  const exclude = path.join(project, ".git/info/exclude");
+  write(exclude, manual);
+  const warnings = [];
+  const adapter = new CodexAdapter({ repository, homeDir: home, output: { log() {}, warn: (msg) => warnings.push(msg) } });
+  const sub = "apps/支付 [v1]";
+  const dir = path.join(project, sub);
+  write(path.join(dir, "spec/payment_spec.rb"), "test");
+  write(path.join(dir, ".specify/templates/plan.md"), "template");
+  git("add", "--", sub + "/.specify/templates/plan.md");
+  fs.unlinkSync(path.join(dir, ".specify/templates/plan.md"));
+  fs.rmdirSync(path.join(dir, ".specify/templates"));
+  fs.mkdirSync(path.join(dir, ".agent-artifacts"));
+  adapter.installProject(dir);
+  const before = read(exclude);
+  assert.ok(before.startsWith(manual));
+  assert.ok(warnings.some((msg) => msg.startsWith("spec/")));
+  assert.ok(warnings.some((msg) => msg.startsWith(".specify/")));
+  const probe = sub + "/.agent-artifacts/task/qa/test/log.txt";
+  assert.equal(git("-c", "core.quotePath=false", "check-ignore", "--", probe, sub + "/spec/payment_spec.rb", sub + "/spec/new_spec.rb",
+    sub + "/.specify/templates/new.md").trim(), probe);
+  adapter.installProject(dir);
+  assert.equal(read(exclude), before);
+  assert.equal(read(path.join(dir, "spec/payment_spec.rb")), "test");
+  assert.ok(!fs.existsSync(path.join(project, ".gitignore")));
+});
+
+test("忽略大小写时不隐藏只留在索引中的 Spec 测试，已有规则覆盖同名业务文件时提示", (t) => {
+  const { project, home } = workspace(t);
+  const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8", stdio: "pipe" });
+  git("init", "-q");
+  git("config", "core.ignorecase", "true");
+  const file = path.join(project, "Spec/payment_spec.rb");
+  write(file, "test");
+  git("add", "--", "Spec/payment_spec.rb");
+  fs.unlinkSync(file);
+  fs.rmdirSync(path.dirname(file));
+  const exclude = path.join(project, ".git/info/exclude");
+  new CodexAdapter({ repository, homeDir: home, output }).installProject(project);
+  assert.doesNotMatch(read(exclude), /^\/spec\/$/m);
+  fs.appendFileSync(exclude, "\n/spec/\n");
+  const diagnose = () => {
+    const warnings = [];
+    checkArtifactIgnores(project, { warn(message) { warnings.push(message); } });
+    return warnings.join("\n");
+  };
+  assert.match(diagnose(), /整目录规则可能隐藏业务测试/);
+  git("rm", "--cached", "--", "Spec/payment_spec.rb");
+  fs.mkdirSync(path.join(project, "spec/spec-order-export"), { recursive: true });
+  assert.equal(diagnose(), "");
+  write(path.join(project, "spec/spec-order-export/spec.md"), "requirements");
+  assert.equal(diagnose(), "");
+  write(path.join(project, "spec/spec-helper.rb"), "test");
+  assert.match(diagnose(), /整目录规则可能隐藏业务测试/);
+  fs.unlinkSync(path.join(project, "spec/spec-helper.rb"));
+  write(path.join(project, "spec/spec-mock/one.js"), "test");
+  assert.match(diagnose(), /整目录规则可能隐藏业务测试/);
 });
 
 test("Claude 在项目外的规则内联到入口，项目内的源保留动态导入", (t) => {

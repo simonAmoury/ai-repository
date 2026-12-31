@@ -14,5 +14,6 @@
 | [rules/steering](rules/steering/) | 常用规范与按需加载的参考指引 |
 | [rules/hooks](rules/hooks/) | 使用 SQL 前后的行为约定和白名单模板 |
 | [skills](skills/) | 三端共享技能 |
+| [slidev](skills/slidev/SKILL.md) | 用 Markdown 制作汇报、技术分享及评审演示，支持网页、PDF 和 PPTX。技能随三端同步，Node 依赖按演示工程安装。 |
 
 [个人技能](skills/) 包括六个专业角色的配套技能、主 Agent 协作和通用工具。公司技能 `write-online-sop` 一并安装。更新用户级内容用 `node scripts/ai-config.js all skills`。更新项目规则或清除旧项目中的协作规则副本时用 `node scripts/ai-config.js all install <项目目录>`。只接入一端时，将 `all` 换成 `codex`、`claude` 或 `kiro`。

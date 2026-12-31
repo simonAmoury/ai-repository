@@ -39,7 +39,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 | `doctor [<agent>] [项目目录]` | 只读检查用户级配置及可选项目，不启动 MCP 或查询数据库 |
 | `--help` | 查看完整命令列表 |
 
-`<agent>` 可取 `all`、`codex`、`claude` 或 `kiro`。`doctor` 默认检查已登记的客户端，未发现登记时检查全部三端。`doctor all` 和 `all doctor` 始终检查三端。缺失安装、格式损坏、项目规则过期等错误返回非零退出码。可选组件缺失、手写冲突和未配置白名单会单独列为提示。结果只反映本地文件与可执行文件位置，无法证明账号授权或远端服务可用。
+`<agent>` 可取 `all`、`codex`、`claude` 或 `kiro`。`doctor` 默认检查已登记的客户端，未发现登记时检查全部三端。`doctor all` 和 `all doctor` 始终检查三端。缺失安装、格式损坏、项目规则过期等错误返回非零退出码。用户级规则引用了 `managing-memory`、`development-orchestration` 或 `slidev`，但仓库缺少相应技能目录时，也会报错。可选组件缺失、手写冲突和未配置白名单会单独列为提示。结果只反映本地文件与可执行文件位置，无法证明账号授权或远端服务可用。
 
 | 客户端 | 用户技能 | 项目规则 | 用户级 MCP |
 |---|---|---|---|
@@ -49,7 +49,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 可按实际客户端选择自定义用户目录。测试时设置 `AI_CONFIG_HOME` 会统一隔离三端的用户文件并忽略以下三个变量。项目目录及仓库内的真实配置仍按原路径读取。
 
-- `CODEX_HOME` 决定 Codex 角色、用户约定和 MCP 的位置。共享技能仍在 `~/.agents/skills/`。
+- `CODEX_HOME` 决定 Codex 角色、用户约定和 MCP 的位置。共享技能仍在 `~/.agents/skills/`。默认目录与桌面客户端目录共存时，分别在对应环境执行一次 `codex skills`。同一仓库会保留两处登记。同步与 Git Hook 仅写当前环境的角色和约定，不向其他目录复制配置或凭据。切换源仓库后重新登记。旧清单缺少目录登记时需在对应环境显式运行 `codex skills`，仓库根或目录字段为相对路径时会报错并保留原文件。
 - 在关联工作区运行 `doctor` 时，若客户端登记在同一仓库的主工作区，会按当前分支逐项比对技能来源和内容，并提示实际登记位置。其他克隆的登记和内容不一致的技能仍会报错。诊断不会迁移安装，也不改变 Git Hook 的同步来源。
 - [`CLAUDE_CONFIG_DIR`](https://code.claude.com/docs/en/settings) 同时重定向 Claude 的技能、角色、用户设置、约定和 `.claude.json`。
 - [`KIRO_HOME`](https://kiro.dev/docs/cli/reference/settings/) 在 Kiro CLI v3 指定全局配置的绝对路径。相对路径、卷根、用户主目录及其上级会回到 `~/.kiro`。
@@ -79,7 +79,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 - 首次可接管内容完全一致的旧文件，存在同名自定义角色时保留并提示。`.ai-repository-roles.json` 记录上次安装的 SHA-256。Codex 核对托管区，Claude 与 Kiro 核对完整文件。下架时只删除内容与登记摘要一致、完全由仓库管理的文件。丢失清单后，用 `doctor all` 核对再重跑 `all skills`。旧版 `personal/codex/` 下的附加角色仍会同步，同名时优先使用共享源。新模板缺失时兼容旧版 Spec Kit 约定。
 - 缺少工作流时，安装脚本在临时目录调用本机 `specify init project --integration <集成名> --script ps --non-interactive --ignore-agent-tools`。三端分别使用 `codex`、`claude` 和 `kiro-cli`。Kiro 保留 `~/.kiro/prompts/speckit.*.md`，并从同一份正文生成按需加载的技能。已有同名目录和提示词保留原文。脚本检查技能头部的起止分隔符、名称、描述和非空正文。已安装的文件未通过检查时保留并提示，生成的模板不完整时跳过整批安装。Kiro 角色声明用户与项目的规则、技能和 MCP 来源，工具执行仍受客户端权限控制。
-- 找不到 Specify CLI 或输出不完整时，安装其他配置并提示缺项，`doctor` 报错。装好 CLI 后重跑 `all skills`。项目接入不会初始化 `.specify`。仅在首次执行具体 Spec Kit 功能工作流且缺少该目录时，按用户约定在目标项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用原配置，普通咨询无需初始化。使用 CLI 分派工作流时选择项目对应的集成。
+- 找不到 Specify CLI 或输出不完整时，安装其他配置并提示缺项，`doctor` 报错。装好 CLI 后重跑 `all skills`。项目接入不会初始化 `.specify`。咨询、只读分析和只转换既有材料时，不安装、不改指针和任务。首次获准写入且缺少该目录时，核对路径、排除和自定义文件后在目标项目运行 `specify init --here --integration none --script ps --non-interactive --force`。已有项目复用原配置。使用 CLI 分派工作流时选择项目对应的集成。
 
 ### 如何选择研发模式
 
@@ -98,7 +98,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 ### 谁维护联调规范和进度
 
-主 Agent 在多角色协作、跨端契约变更、Spec 续做和跨阶段复测时按需读取 [研发协作技能](personal/skills/development-orchestration/SKILL.md)。简单任务、单项委派和等待模式确认都跳过。这个技能由现有主 Agent 使用，专业角色仍为六个。
+主 Agent 在多角色协作、跨端契约变更、Spec 续做和跨阶段复测时按需读取 [研发协作技能](personal/skills/development-orchestration/SKILL.md)。简单问答、普通单项委派和等待模式确认都跳过。这个技能由现有主 Agent 使用，专业角色仍为六个。
 
 | 工作 | 已选 Spec | 标准模式 |
 |---|---|---|
@@ -137,6 +137,18 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 例如“只基于下面的材料梳理批量审核的业务规则和验收条件，先不开发”。需要交接时，READY 表示需求可交接，PARTIAL 列出可推进与受阻部分，BLOCKED 说明必须先决定的事项。这些状态不代表测试已通过。
 
+交付正式或精简 PRD 时，正文嵌入关键页面原型图，按需求编号核对角色、操作、反馈、异常和权限差异。无界面需求提供流程图或状态图。仅有外链或无法核对渲染时标明缺口。只读评审、提纲和用户明确限定的纯文字输出按原范围处理，详见[交付模板](personal/skills/product-management/references/deliverables.md)。
+
+### 演示文稿工作流
+
+只要提纲、文字汇报或评审意见时不会创建幻灯片。请求制作演示文稿时，主 Agent 默认加载 [Slidev](personal/skills/slidev/SKILL.md)，用户指定的工具和已有工程优先。根据材料按需核实业务口径、实现与验收证据，再制作、预览和检查交付文件。
+
+| 日常说法 | 预期行为 |
+|---|---|
+| 把这周的进展做成给管理层看的 5 页 PPT | 复用本周材料，区分已交付、待验证与风险，生成并检查 PPTX |
+| 根据订单导出的 Spec 做评审演示，导出 PDF | 新规格用需求下的 `presentation/`，旧规格临时工程用普通任务根下的 `main/docs/presentation/`。原工程优先，不改进度与指针 |
+| 只列评审提纲 | 仅回答提纲，不创建演示工程 |
+
 ### 多角色协作与本地产物
 
 [协作规则](personal/rules/steering/agent-workflow.md) 写入用户级 `~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md` 或 `~/.kiro/steering/ai-repository-workflow.md` 的 `ai-repository:agent-workflow` 托管区。手动指定优先，其余任务由主 Agent 自动选择最少的专业角色。仅主 Agent 调度，名额不足时分批执行。客户端或会话限制委派时，主 Agent 说明缺口和实际验证范围。
@@ -152,15 +164,41 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 | 自动安排，再加 ops 核对回滚方案 | 在自动选择基础上加入 ops |
 | 本次不用子 Agent | 主 Agent 独立完成 |
 
-例如订单批量审核任务使用同一个任务名，按需生成以下本地文件。
+### 规格与临时文件存放位置
+
+已有需求沿用原路径。Git 忽略只影响未跟踪文件，不会迁移旧规格、取消跟踪或在其他电脑间同步。正式源码、可复用脚本、回归测试和交付文档仍按项目约定存放。只读时不生成过程文件。数据库只读查询仍需按项目要求审计，禁止任何本地写入时不执行需要写日志的 SQL MCP。
+
+以订单导出为例，按需创建以下目录。普通任务按日期和短名归档，Spec 任务在同一个需求目录内持续更新。每个角色只使用自己的子目录，主 Agent 使用 `main/`。
 
 ```text
-.agent-artifacts/
-├── test/order-review/qa/          # 临时脚本、样例数据、截图、测试报告
-└── docs/order-review/reviewer/    # 审查记录，其他角色各用自己的子目录
+spec/spec-order-export/
+├── spec.md、plan.md、tasks.md、research.md、data-model.md、quickstart.md
+├── contracts/、checklists/
+└── .agent-artifacts/qa/test/
+.specify/feature.json                    # Spec Kit 当前需求指针
+.agent-artifacts/20261229-order-export/
+├── main/scripts/                        # 临时脚本
+├── main/tmp/                            # 下载、转换等中间文件
+├── qa/test/                             # 样例、截图、日志、报告
+└── reviewer/docs/                       # 草稿与审查记录
 ```
 
-旧项目升级时先刷新用户级 `skills`，再对曾安装过旧规则的项目运行一次对应的 `install <项目目录>`，移除项目托管区中的旧协作规则。手写内容保留。三端 install 都会将产物目录加入 Git 本地排除，子项目仅排除自身目录。仅在写入时创建目录。可在目标项目运行 `git check-ignore -v .agent-artifacts/test/check.txt .agent-artifacts/docs/check.md` 核对两条路径。已跟踪文件不受忽略规则影响，安装不会搬迁或删除旧文件。正式回归测试、交付文档和 Spec Kit 规格保留原路径。
+新 Spec 显式传入 `SPECIFY_FEATURE_DIRECTORY=spec/spec-order-export`，并在 `.specify/feature.json` 中保存 `{"feature_directory":"spec/spec-order-export"}`。共享模板和脚本仍在 `.specify/`。这是三端 Agent 的执行约定，手动调用外部工具时也要指定对应路径。环境变量优先于指针，切换需求时检查实际解析目录。
+
+升级时先刷新用户级 `skills`，再对已接入项目执行对应的 `install <项目目录>`。接入仅为未占用目录追加本地排除 `/spec/`、`/.specify/`、`/.agent-artifacts/`，子项目带路径前缀。已有内容、同名文件、链接或跟踪记录时不新增整目录规则，保留原排除和手写内容。已有业务测试时，新需求只按实际路径追加如 `/spec/spec-order-export/`，确保 `spec/payment_spec.rb` 仍可跟踪。
+
+Git 会对反向规则给出 `-v` 输出。写入前先核对目标未被跟踪，再逐个文件使用 `-q`。退出码 0 表示已忽略，1 表示未忽略，其他错误需排查。未生效时停止对应写入，用 `git check-ignore -v -- <文件>` 查看来源。以下命令在项目根目录运行，路径按任务替换。
+
+```powershell
+git check-ignore -q -- spec/spec-order-export/spec.md
+$LASTEXITCODE
+git check-ignore -q -- .specify/feature.json
+$LASTEXITCODE
+git check-ignore -q -- .agent-artifacts/20261229-order-export/main/tmp/output.json
+$LASTEXITCODE
+```
+
+`doctor all <项目目录>` 只读检查示例路径和旧的整目录规则。整目录排除下存在普通业务文件、跟踪记录，或非空的 `spec-*` 子目录缺 `spec.md` 时提示核对，保留原规则。已按单项排除的项目可能收到示例未忽略的提示，最终以实际目标为准。
 
 ## 用户技能与 Git Hook
 
@@ -168,6 +206,7 @@ node scripts/ai-config.js doctor all D:\hub\awswaf
 
 - `.ai-repository-skills.json` 记录来源、目标模式、复制内容的 SHA-256 和仓库归属。同名自建目录、未托管链接、已改指的链接和手改副本均保留。旧版缺少摘要且内容有差异的副本先保留到技能目录同级的 `.ai-repository-backups/`，再升级。按命令输出的路径复核旧内容。
 - 每个客户端先准备并校验新内容，再替换旧目标，最后写清单。同一次安装中的技能、角色、用户约定与设置遇到写入错误会逆序回退。仅修改技能目录名大小写也能在一次同步内生效。报告遗留锁时先确认没有运行中的同步进程，再核对具体锁文件。仓库迁移后重新运行对应的 `skills`。
+- Windows 上首次创建配置用独占复制，遇到同名文件保留原件。首次复制过程中断时需核对文件完整性。已有文件用同目录重命名替换，遇到 EPERM 或 EBUSY 最多重试 7 次，累计等待约 2.6 秒。重试和回退时发现手改就停止对该文件的操作，报告需复核的路径。不要删除目标强行重试。
 - `hooks install` 只修改本克隆的 `core.hooksPath=.githooks`，若已有其他生效路径（含全局或系统配置）或默认目录中有启用的 Hook，会停止登记并提示，保留原有 Hook。每份克隆执行一次。
 - 提交、切换分支和合并后，只同步本次变更涉及且已登记的内容。同名技能涉及两层目录，Claude 设置也会跨层合并。其中任一层有未提交内容时会暂缓对应项，其他无冲突的项照常处理。自动同步失败时 Git 操作可继续。整理好草稿后，可手动执行对应的 `skills`。目录链接始终指向工作区，源文件编辑会直接可见。
 
@@ -213,25 +252,25 @@ node scripts/ai-config.js doctor all
 
 升级时从长期保留的 ai-repository 主工作区执行 `node scripts/ai-config.js codex skills`（Claude、Kiro 分别换用 `claude`、`kiro`），再新开会话。规则写入用户级 `~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md` 或 `~/.kiro/steering/ai-repository-memory.md` 的独立托管区。新项目和新 worktree 无需先执行项目安装即可读取。旧项目重跑对应的 `install` 可清除项目托管区里的旧规则。
 
-[记忆库](memory/README.md) 由三个客户端共享。解析脚本和 `memory init/status` 使用 ai-repository 主工作区的 `memory/`。用 `node personal/skills/managing-memory/resources/resolve-memory-root.js --project "<项目路径>"` 查看项目名。Git 项目按主工作区目录名归档，非 Git 项目传项目根目录。开发前用当前实现复核相关记忆。`memory/global/lessons.md` 放跨项目教训，`memory/projects/<项目名>/<需求>.md` 放需求逻辑、实现、踩坑和复核锚点。按 [managing-memory](personal/skills/managing-memory/SKILL.md) 约定去重和脱敏。全局记忆由用户决定是否提交。
+[记忆库](memory/README.md) 由三个客户端共享。解析脚本和 `memory init/status` 使用 ai-repository 主工作区的 `memory/`。用 `node personal/skills/managing-memory/resources/resolve-memory-root.js --project "<项目路径>"` 查看项目名。Git 项目按主工作区目录名归档，非 Git 项目传项目根目录。主 Agent 在授权材料范围内读取并用当前实现复核记忆，子 Agent 只返回需记录的脱敏事实。只读任务、纯咨询和没有新增事实时不写回。`memory/global/lessons.md` 放跨项目教训，`memory/projects/<项目名>/<需求>.md` 放需求逻辑、实现、踩坑和复核锚点。按 [managing-memory](personal/skills/managing-memory/SKILL.md) 约定去重和脱敏。全局记忆由用户决定是否提交。
 
 ```powershell
 node scripts/ai-config.js memory status
-node --test tests
+node --test "tests/*.test.js"
 ```
 
 先运行离线测试。装好 Specify CLI 后，可按需运行以下独立验收。各脚本使用临时用户目录，MCP 列表为空或仅含本地示例。实际委派与进度回写另按 [主 Agent 对话回归](tests/agent-workflow-scenarios.md) 和 [产品对话回归](tests/product-scenarios.md) 验证。
 
 | 命令 | 验证范围 |
 |---|---|
-| `node --test scripts/verify-clients.js` | 三端全部角色和技能、真实 Specify 模板、记忆路径、项目规则、合成 MCP、重复安装与 Kiro 单项恢复 |
+| `node --test scripts/verify-clients.js` | 三端全部角色和技能、Slidev 入口及引用、真实 Specify 模板、Windows 新旧规格只读路径与环境变量覆盖、记忆路径、项目规则、合成 MCP、重复安装与 Kiro 单项恢复 |
 | `node --test scripts/verify-codex.js` | 调用真实 `codex debug prompt-input`，检查会话读取结果、文档额度、同级覆盖与信任设置 |
 | `node --test scripts/verify-codex-agents.js` | 用 `codex exec` 分派六个指定角色，检查各自的完整指令、任务和完成结果 |
 | `node --test scripts/verify-claude.js` | 用 Claude Code 分派六个指定角色，检查各自的完整指令、任务和完成事件，并核对技能与用户、项目规则。可设置 `CLAUDE_BIN` 指向可执行文件 |
-| `node --test scripts/verify-kiro.js` | 用 Kiro CLI 3.10.2 的 `agent upgrade --dry-run` 检查六份 JSON 是否已是通用格式。可设置 `KIRO_BIN` 指向可执行文件 |
+| `node --test scripts/verify-kiro.js` | 用 `agent upgrade --dry-run` 检查六份 JSON 的通用格式，已在 Kiro CLI 3.10.2 和 3.14.0 验证。可设置 `KIRO_BIN` 指向可执行文件 |
 
 Codex 和 Claude Code 的委派验收使用隔离用户目录，模拟 API 在本机返回固定工具调用。真实客户端负责创建子会话、加载角色和返回结果。测试不需要模型账号，也不评估模型自行选角的效果。Claude Code 通过 [claudeMdExcludes](https://code.claude.com/docs/en/memory) 排除临时项目上级目录的规则，避免本机配置混入结果。
 
 离线格式检查无法确认 Kiro 的字段语义或会话加载结果。在已登录的 Kiro CLI 上用 `kiro-cli agent list` 查看角色，再用 `kiro-cli agent validate --path "$HOME\.kiro\agents\qa.json"` 检查具体角色。未登录时 CLI 可能要求先登录。
 
-指定 `tests` 目录可避免旧版 Node.js 递归发现 `.ai-repository-local/` 中第三方工具自带的测试。仓库测试使用临时项目、模拟 MCP 配置和模拟部署响应。部署测试需要 Bash、Git 和 tar，Windows 可使用 Git for Windows。测试不会用真实配置访问数据库或上传项目。入口分发位于 [cli-runner.js](src/core/cli-runner.js)，三端差异位于 [adapters](src/adapters/)，离线 TOML 依赖及校验方式见 [依赖说明](src/vendor/README.md)。
+本机 Node.js 24 使用上述文件匹配命令，直接把 `tests` 目录传给 `--test` 会报找不到模块。旧版 Node.js 在 PowerShell 中可用 `node --test (Get-ChildItem -Path tests -Filter *.test.js -File).FullName`。限定 `tests/` 可避免递归发现 `.ai-repository-local/` 中第三方工具自带的测试。仓库测试使用临时项目、模拟 MCP 配置和模拟部署响应。部署测试需要 Bash、Git 和 tar，Windows 可使用 Git for Windows。测试不会用真实配置访问数据库或上传项目。入口分发位于 [cli-runner.js](src/core/cli-runner.js)，三端差异位于 [adapters](src/adapters/)，离线 TOML 依赖及校验方式见 [依赖说明](src/vendor/README.md)。

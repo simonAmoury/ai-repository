@@ -12,9 +12,167 @@ const { KiroAdapter } = require("../src/adapters/kiro-adapter");
 const { RepositoryConfig } = require("../src/core/repository-config");
 const { SPEC_KIT } = require("../src/core/spec-kit");
 const { MANIFEST } = require("../src/core/skill-installer");
+const { applyChanges } = require("../src/core/files");
 
 const output = { log() {}, warn() {} };
 const role = (description) => 'name="qa"\ndescription="' + description + '"\ndeveloper_instructions="test"';
+
+test("Windows 配置原子替换短暂被占用时重试，其他平台直接报告错误", (t) => {
+  const { home } = workspace(t);
+  const file = path.join(home, "roles.json");
+  write(file, "before");
+  const rename = fs.renameSync;
+  let attempts = 0;
+  t.mock.method(fs, "renameSync", (from, to) => {
+    attempts++;
+    if (attempts <= 2) throw Object.assign(new Error("busy"), { code: attempts === 1 ? "EPERM" : "EBUSY" });
+    return rename(from, to);
+  });
+  const publish = () => applyChanges([{ file, expected: "before", content: "after" }]);
+  if (process.platform === "win32") {
+    assert.deepEqual(publish(), [file]);
+    assert.equal(attempts, 3);
+    assert.equal(read(file), "after");
+  } else {
+    assert.throws(publish, { code: "EPERM" });
+    assert.equal(attempts, 1);
+    assert.equal(read(file), "before");
+  }
+  assert.deepEqual(fs.readdirSync(home), ["roles.json"]);
+});
+
+test("替换受阻期间手写内容发生变化时停止重试，保留新内容", (t) => {
+  const { home } = workspace(t);
+  const file = path.join(home, "settings.json");
+  write(file, "before");
+  let attempts = 0;
+  t.mock.method(fs, "renameSync", () => {
+    attempts++;
+    write(file, "manual");
+    throw Object.assign(new Error("busy"), { code: "EPERM" });
+  });
+  assert.throws(() => applyChanges([{ file, expected: "before", content: "after" }]),
+    process.platform === "win32" ? /同步期间配置已变化/ : /busy/);
+  assert.equal(attempts, 1);
+  assert.equal(read(file), "manual");
+  assert.deepEqual(fs.readdirSync(home), ["settings.json"]);
+});
+
+test("替换前重验也可能暂时遇忙，必须在读到原内容后才能继续", (t) => {
+  const { home } = workspace(t);
+  const file = path.join(home, "roles.json");
+  write(file, "before");
+  const rename = fs.renameSync;
+  const readFile = fs.readFileSync;
+  let state = "ready";
+  t.mock.method(fs, "renameSync", (from, to) => {
+    if (state === "ready") {
+      state = "busy";
+      throw Object.assign(new Error("busy"), { code: "EPERM" });
+    }
+    assert.equal(state, "checked");
+    return rename(from, to);
+  });
+  t.mock.method(fs, "readFileSync", (name, ...args) => {
+    if (name === file && state === "busy") {
+      state = "retry";
+      throw Object.assign(new Error("busy"), { code: "EBUSY" });
+    }
+    if (name === file && state === "retry") state = "checked";
+    return readFile(name, ...args);
+  });
+  const publish = () => applyChanges([{ file, content: "after" }]);
+  if (process.platform === "win32") {
+    assert.deepEqual(publish(), [file]);
+    assert.equal(read(file), "after");
+  } else {
+    assert.throws(publish, { code: "EPERM" });
+    assert.equal(readFile(file, "utf8"), "before");
+  }
+});
+
+test("持续占用有重试上限，失败时回退同批其他已写入文件", (t) => {
+  const { home } = workspace(t);
+  const file = path.join(home, "roles.json");
+  const first = path.join(home, "first.json");
+  write(file, "before");
+  let attempts = 0;
+  let waitMs = 0;
+  t.mock.method(Atomics, "wait", (_view, _index, _value, ms) => { waitMs += ms; });
+  t.mock.method(fs, "renameSync", () => {
+    attempts++;
+    throw Object.assign(new Error("busy"), { code: "EBUSY" });
+  });
+  assert.throws(() => applyChanges([{ file: first, expected: null, content: "new" },
+    { file, expected: "before", content: "after" }]), { code: "EBUSY" });
+  assert.equal(attempts, process.platform === "win32" ? 8 : 1);
+  assert.equal(waitMs, process.platform === "win32" ? 2575 : 0);
+  assert.equal(read(file), "before");
+  assert.deepEqual(fs.readdirSync(home), ["roles.json"]);
+});
+
+for (const deleted of [false, true]) {
+  test(`同批失败后回退${deleted ? "删除" : "更新"}时保留并发写入，明确报告回退不完整`, (t) => {
+    const { home } = workspace(t);
+    const file = path.join(home, "first.json");
+    const last = path.join(home, "last.json");
+    write(file, "before");
+    write(last, "before");
+    const rename = fs.renameSync;
+    const flush = fs.fsyncSync;
+    let rollback = false;
+    t.mock.method(fs, "renameSync", (from, to) => {
+      if (to !== last) return rename(from, to);
+      rollback = true;
+      throw new Error("publish failed");
+    });
+    t.mock.method(fs, "fsyncSync", (fd) => {
+      flush(fd);
+      if (rollback) write(file, "manual");
+    });
+    assert.throws(() => applyChanges([{ file, content: deleted ? null : "updated" }, { file: last, content: "new" }]),
+      (error) => /部分文件未能回退/.test(error.message) && error.cause?.message === "publish failed");
+    assert.equal(read(file), "manual");
+    assert.equal(read(last), "before");
+    assert.deepEqual(fs.readdirSync(home).sort(), ["first.json", "last.json"]);
+  });
+}
+
+const exclusiveCreate = process.platform === "win32" ? "copyFileSync" : "linkSync";
+
+test("配置首次发布时并发出现同名文件，保留该文件并撤销本轮其他修改", (t) => {
+  const { home } = workspace(t);
+  const first = path.join(home, "first.json");
+  const file = path.join(home, "new.json");
+  write(first, "original");
+  const create = fs[exclusiveCreate];
+  t.mock.method(fs, exclusiveCreate, (from, to, ...args) => {
+    if (to === file) write(file, "manual");
+    return create(from, to, ...args);
+  });
+  assert.throws(() => applyChanges([{ file: first, content: "replacement" }, { file, expected: null, content: "new" }]),
+    /配置已由其他程序创建/);
+  assert.equal(read(file), "manual");
+  assert.equal(read(first), "original");
+  assert.deepEqual(fs.readdirSync(home).sort(), ["first.json", "new.json"]);
+});
+
+test("新文件已发布但临时文件清理失败时仍回退，双重故障保留原始错误", (t) => {
+  const { home } = workspace(t);
+  const file = path.join(home, "new.json");
+  const unlink = fs.unlinkSync;
+  const mock = t.mock.method(fs, "unlinkSync", (name) => {
+    if (name.endsWith(".tmp")) throw new Error("cleanup failed");
+    return unlink(name);
+  });
+  assert.throws(() => applyChanges([{ file, content: "new" }]), /cleanup failed/);
+  assert.equal(fs.existsSync(file), false);
+  t.mock.method(fs, exclusiveCreate, () => { throw new Error("publish failed"); });
+  assert.throws(() => applyChanges([{ file, content: "new" }]), (error) =>
+    error instanceof AggregateError && error.errors[0].message === "publish failed" && error.errors[1].message === "cleanup failed");
+  mock.mock.restore();
+  assert.equal(fs.existsSync(file), false);
+});
 
 test("Codex 和 Claude 在其他步骤失败时不留下新角色、被删的角色或新技能", (t) => {
   const { repo, home, cli } = fixture(t);

@@ -4,8 +4,52 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { fixture, read, repositoryRoot, runCli, write } = require("./helpers");
 const { MANIFEST, treeHash } = require("../src/core/skill-installer");
+
+test("doctor 只读发现反向规则、历史整目录排除和同名文件冲突", (t) => {
+  const { project, cli, repo } = fixture(t);
+  const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8", stdio: "pipe" });
+  git("init", "-q");
+  write(path.join(repo, "company/mcp/settings.json"), '{"mcpServers":{}}');
+  write(path.join(project, "sql-guard.json"), '{"allowedDatabases":["test"],"allowedOperations":["SELECT"]}');
+  for (const args of [["skills"], ["mcp"], ["install", project]]) {
+    const setup = cli("codex", ...args);
+    assert.equal(setup.status, 0, setup.stderr);
+  }
+  const diagnose = () => cli("doctor", "codex", project);
+  assert.match(diagnose().stdout, /0 个错误，0 个提示/);
+  write(path.join(project, "spec/payment_spec.rb"), "business");
+  write(path.join(project, ".gitignore"), "!/.agent-artifacts/\n!/.agent-artifacts/**\n");
+  write(path.join(project, ".specify"), "occupied");
+  assert.match(git("check-ignore", "-v", "--", ".agent-artifacts/task/main/log.txt"), /!\/\.agent-artifacts\//);
+  const before = treeHash(project);
+  const result = diagnose();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /未忽略示例 .agent-artifacts/);
+  assert.match(result.stderr, /整目录规则可能隐藏业务测试/);
+  assert.match(result.stderr, /\.specify\/ 存在同名文件/);
+  assert.equal(treeHash(project), before);
+});
+
+test("doctor 检出用户工作流引用但整份未同步到源仓库的技能，只报告一次", (t) => {
+  const { root, repo, cli } = fixture(t);
+  write(path.join(repo, "company/mcp/settings.json"), '{"mcpServers":{}}');
+  write(path.join(repo, "personal/rules/steering/agent-workflow.md"), "演示时使用 `slidev`");
+  const setup = cli("all", "skills");
+  assert.equal(setup.status, 0, setup.stderr);
+  assert.equal(cli("all", "mcp").status, 0);
+  const before = treeHash(root);
+  const result = cli("doctor", "all");
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr.match(/引用的技能 slidev 缺少仓库源目录/g)?.length, 1);
+  assert.equal(treeHash(root), before);
+  write(path.join(repo, "personal/skills/slidev/SKILL.md"), "restored");
+  assert.equal(cli("all", "skills").status, 0);
+  const restored = cli("doctor", "all");
+  assert.equal(restored.status, 0, restored.stderr);
+});
 
 test("doctor 对未接入环境只读，缺少安装或遇到未知客户端返回非零", (t) => {
   const { root, cli } = fixture(t);
@@ -97,6 +141,58 @@ test("doctor 检查三端安装和项目差异，不执行连接命令且不泄�
   assert.match(detected.stderr, /无法解析/);
   assert.ok(!(detected.stdout + detected.stderr).includes(secret));
   assert.equal(read(path.join(home, ".kiro/skills/example/SKILL.md")), "mine");
+});
+
+test("默认与自定义 CODEX_HOME 共用技能后均能自检，只写当前目录且不接管第三个目录", (t) => {
+  const { root, repo, home } = fixture(t);
+  const standard = path.join(home, ".codex");
+  const custom = path.join(root, "desktop profile");
+  const other = path.join(root, "unregistered");
+  const file = path.join(home, ".agents/skills", MANIFEST);
+  const source = path.join(repo, "personal/rules/steering/agent-workflow.md");
+  write(source, "workflow version 1");
+  write(path.join(repo, "company/mcp/settings.json"), '{"mcpServers":{}}');
+  const run = (profile, ...args) => runCli(repo, home, args, {
+    AI_CONFIG_HOME: "", HOME: home, USERPROFILE: home, CODEX_HOME: profile,
+  });
+  const ok = (...args) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+  };
+  for (const profile of [standard, custom]) {
+    ok(profile, "codex", "skills");
+    ok(profile, "codex", "mcp");
+    if (profile === standard) assert.equal(JSON.parse(read(file)).codexHomes, undefined);
+  }
+  const both = JSON.parse(read(file));
+  assert.deepEqual(both.codexHomes, [standard, custom].sort());
+  assert.equal(both.codexHome, custom);
+  for (const profile of [standard, custom]) ok(profile, "doctor", "codex");
+  const before = treeHash(root);
+  const missing = run(other, "doctor", "codex");
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /未登记到当前仓库/);
+  assert.equal(treeHash(root), before);
+  write(source, "workflow version 2");
+  ok(standard, "codex", "skills");
+  ok(standard, "doctor", "codex");
+  assert.match(read(path.join(custom, "AGENTS.md")), /version 1/);
+  assert.match(run(custom, "doctor", "codex").stderr, /用户配置待同步/);
+  ok(custom, "codex", "skills");
+  assert.deepEqual(JSON.parse(read(file)), both);
+  for (const profile of [standard, custom]) ok(profile, "doctor", "codex");
+
+  // 另一份克隆首次接入时不继承旧仓库的目录授权。
+  write(file, JSON.stringify({ ...both, repositoryRoot: path.join(root, "other-repo") }));
+  ok(standard, "codex", "skills");
+  assert.equal(JSON.parse(read(file)).codexHomes, undefined);
+  assert.match(run(custom, "doctor", "codex").stderr, /未登记到当前仓库/);
+  write(file, JSON.stringify({ ...both, codexHomes: [custom, "../other"] }));
+  const corrupt = treeHash(root);
+  const invalid = run(standard, "codex", "skills");
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Codex 目录登记无效/);
+  assert.equal(treeHash(root), corrupt);
 });
 
 test("Codex 自定义路径在真实 CLI 调用中一致，独立测试目录优先隔离", (t) => {

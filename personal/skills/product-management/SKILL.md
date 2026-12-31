@@ -17,7 +17,7 @@ description: 梳理业务需求、澄清规则冲突、编写或评审 PRD、设
 
 1. 材料多、存在缺口或冲突时，读 [接收与澄清](references/intake.md)。先利用现有证据，再提影响业务决策的问题。
 2. 明确流程、权限、统计或异常规则时，从 [业务检查与表格](references/rules.md) 选有关维度。需求清楚时无需填表。
-3. 编写摘要、PRD、变更说明或衔接 Spec Kit 时，读 [交付模板](references/deliverables.md)。同一需求维护一份正式依据。
+3. 编写摘要、PRD、变更说明或衔接 Spec Kit 时，读 [交付模板](references/deliverables.md)。正式 PRD 正文须展示关键页面原型图，无界面需求配流程图或状态图。遵守明确的输出限制，同一需求维护一份正式依据。
 4. 交付验收、评审或移交时，读 [验收与交接](references/acceptance.md)。将原始要求逐项对照，建议单列。未落地的预期不可声称验证通过。
 
-只在当前任务需要时跟随链接，资料已足够就停止。普通分析默认在会话中完成。正式交付遵守用户路径及项目约定。需要保存脱敏草稿时用 .agent-artifacts/docs/<任务>/product/，临时测试证据用 .agent-artifacts/test/<任务>/product/，先核实 Git 忽略。
+只在当前任务需要时跟随链接，资料已足够就停止。普通分析默认在会话中完成。正式交付遵守用户路径及项目约定。需要保存脱敏草稿时用 <任务根目录>/product/docs/，临时测试证据用 <任务根目录>/product/test/，先核实 Git 忽略。
